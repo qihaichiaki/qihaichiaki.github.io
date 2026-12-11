@@ -1,0 +1,117 @@
+.home-art-plane {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none;
+}
+.home-art-plane[data-depth="back"] { z-index: 0; }
+.home-art-plane[data-depth="body"] { z-index: 1; }
+.home-art-plane[data-depth="paint"] { z-index: 1; }
+.hero-character-gallery[data-hide-paint] .home-art-plane[data-depth="paint"] { visibility: hidden; }
+.home-art-plane:is([data-depth="back"], [data-depth="front"]) { opacity: .53; }
+.home-art-plane[data-depth="front"] { z-index: 3; }
+.home-art-plane[data-depth="light"] { z-index: 4; }
+
+/* 正式首屏的环境光晕在离底部一成高度处结束。让残留亮度提前退尽。 */
+.hero::before { mask-image: linear-gradient(to bottom, black 82%, transparent); }
+.hero-character-gallery:not([data-renderer="v5"]) .home-art-plane { visibility: hidden; }
+/* 保留正式站的背景、光晕与轮播计时，只让新画片接管人物及转场碎光。 */
+.hero-character-gallery[data-renderer="v5"] .hero-character-layer,
+.hero-character-gallery[data-renderer="v5"] .hero-character-dissolve { visibility: hidden; }
+
+/* 横画需要让侧面人物有地方退入背景。扩展的是绘画平面，按钮和标题仍占据原先的网格。 */
+@media (min-width: 1080px) {
+  .hero-character-stage { inset-inline: max(-4.25vw, -62px); }
+}
+
+/* 窄屏上把视线从右下边缘移回屏内，同时给上方的标题和按钮保留原有空间。 */
+@media (max-width: 900px) {
+  .hero-character-gallery { right: -1vw; bottom: 0; }
+}
+@media (max-width: 780px) {
+  .hero-character-gallery { right: -2vw; bottom: 0; width: min(104vw, 560px); }
+}
+@media (min-width: 600px) and (max-width: 900px) and (max-height: 560px) {
+  .hero-character-gallery { width: 49vw; right: -2vw; bottom: -4vh; }
+}
+@media (max-width: 599px) and (max-height: 725px) {
+  .hero-character-gallery { height: min(54svh, 400px); bottom: -1vh; }
+}
+
+.hero-character-gallery[data-renderer="v5"] .living-art {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+  transform-origin: 52% 59%;
+  transition: opacity 350ms ease, scale 420ms ease;
+}
+
+/* 冷点击后原画先轻轻收光。合成层可在解码下一张原图时立即响应，悬浮相位继续。 */
+.hero-character-gallery[data-renderer="v5"][data-gathering][aria-busy]:not(.is-transitioning) .living-art {
+  opacity: .87;
+  scale: .986;
+}
+
+.hero-character-gallery[data-renderer="v5"]:not([data-living-paused]) .living-art {
+  will-change: transform;
+}
+
+.hero-character-gallery[data-renderer="v5"]::after,
+.hero-character-gallery[data-renderer="v5"] .hero-character-stage::after {
+  --hero-character-rose: var(--living-near-colour);
+  --hero-character-cyan: var(--living-far-colour);
+  --hero-character-gold: var(--living-side-colour);
+  --hero-character-violet: var(--living-deep-colour);
+}
+
+.hero-character-gallery[data-living-paused] .hero-character-aura,
+.hero-character-gallery[data-living-paused] .hero-character-aura::before,
+.hero-character-gallery[data-living-paused] .hero-character-aura::after,
+.hero-character-gallery[data-living-paused]::before,
+.hero-character-gallery[data-living-paused]::after,
+.hero-character-gallery[data-living-paused] .hero-character-stage::before,
+.hero-character-gallery[data-living-paused] .hero-character-stage::after {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-character-gallery[data-renderer="v5"] .living-art {
+    transform: none !important;
+    scale: none !important;
+    opacity: 1 !important;
+    transition: none;
+    will-change: auto;
+  }
+}
+
+.crisp-original {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  /* 给原画保留独立的原尺寸纹理，避免与雾和微光先合成在低密度画布上。 */
+  transform: translateZ(0);
+}
+.crisp-original[hidden] { display: none; }
+
+.hero-character-gallery {
+  touch-action: manipulation;
+  /* 原生触摸高亮覆盖整个矩形按钮；按下反馈沿用舞台起伏，键盘焦点保留。 */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 首次可见像素仅由一张已解码并完成轮廓合成的原画提供。尺寸在揭开前就已确定。 */
+.hero-character-gallery[data-art-state] .living-art {
+  position: absolute; inset: 0; display: block; pointer-events: none;
+}
+.hero-character-gallery[data-art-state] :is(.hero-character-layer, .hero-character-dissolve),
+.hero-character-gallery:is([data-art-state="opening"], [data-art-state="unavailable"]) .living-art {
+  visibility: hidden;
+}
+.art-retry { display: none; }
+.hero-character-gallery[data-art-state="unavailable"] .art-retry {
+  display: inline-block; position: relative; color: var(--muted); font-size: .93rem;
+  text-decoration: underline; text-underline-offset: .3em;
+}
+.hero-character-gallery[data-renderer="native"][data-art-state="ready"] :is(.hero-character-layer, .hero-character-dissolve) {
+  visibility: visible;
+}

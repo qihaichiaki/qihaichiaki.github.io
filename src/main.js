@@ -1,7 +1,5 @@
-import { hero } from "./components/hero.js";
+import { hero, initHeroCharacterGallery, initNebulaBackground } from "./illustration/Experience.js";
 import { siteHeader } from "./components/siteHeader.js";
-import { initHeroCharacterGallery } from "./lib/heroCharacterGallery.js";
-import { initNebulaBackground } from "./lib/nebulaBackground.js";
 import { initSiteHeaderAuth } from "./lib/siteHeaderAuth.js";
 import { fetchRemoteBoard, hasRemoteApi } from "./lib/tasksApi.js";
 import { normalizeBoard } from "./lib/tasksModel.js";

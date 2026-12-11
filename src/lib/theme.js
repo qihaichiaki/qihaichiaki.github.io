@@ -56,7 +56,8 @@ const applyTheme = (theme, toggle) => {
 
 export const setupThemeToggle = (selector = "#theme-toggle") => {
   const toggle = document.querySelector(selector);
-  const initialTheme = getPreferredTheme();
+  const firstPaint = document.documentElement.dataset.theme;
+  const initialTheme = isThemeValue(firstPaint) ? firstPaint : getPreferredTheme();
   applyTheme(initialTheme, toggle);
 
   if (!toggle) return;

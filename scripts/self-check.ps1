@@ -26,6 +26,8 @@ $required = @(
   "tasks.html",
   "admin.html",
   "src/main.js",
+  "src/illustration/Experience.js",
+  "src/illustration/Illustration.css",
   "src/blog.js",
   "src/tasks.js",
   "src/admin.js",
@@ -82,6 +84,7 @@ $tasks = Get-Content -Raw "tasks.html"
 $admin = Get-Content -Raw "admin.html"
 Assert-True ($index -match "src/styles/main.css") "index.html 未引用 src/styles/main.css"
 Assert-True ($index -match "src/main.js") "index.html 未引用 src/main.js"
+Assert-True ($index -match "src/illustration/Illustration.css") "首页未加载正式插画样式"
 Assert-True ($blog -match "src/styles/main.css") "blog.html 未引用 src/styles/main.css"
 Assert-True ($blog -match "src/blog.js") "blog.html 未引用 src/blog.js"
 Assert-True ($tasks -match "src/styles/main.css") "tasks.html 未引用 src/styles/main.css"
@@ -103,6 +106,16 @@ node --check "src/components/blogPage.js" | Out-Null
 node --check "src/components/tasksPage.js" | Out-Null
 node --check "src/components/adminPage.js" | Out-Null
 node --check "src/lib/heroCharacterGallery.js" | Out-Null
+foreach ($module in Get-ChildItem -LiteralPath "src/illustration" -Filter "*.js" -File) {
+  node --check $module.FullName | Out-Null
+  Assert-True ($LASTEXITCODE -eq 0) ("插画模块语法错误 " + $module.Name)
+  $source = Get-Content -LiteralPath $module.FullName -Raw -Encoding UTF8
+  foreach ($match in [regex]::Matches($source, 'from\s+"(\.[^"]+)"')) {
+    $import = $match.Groups[1].Value
+    Assert-True (-not ($import -match "previews/")) ("正式插画依赖了预览 " + $import)
+    Assert-True (Test-Path -LiteralPath (Join-Path $module.DirectoryName $import)) ("缺少插画模块 " + $import)
+  }
+}
 node --check "src/lib/markdown.js" | Out-Null
 node --check "src/lib/postDraftsStore.js" | Out-Null
 node --check "src/lib/postsApi.js" | Out-Null

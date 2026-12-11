@@ -1,4 +1,5 @@
-export function hero() {
+export function hero({ deferGalleryImage = false } = {}) {
+  const initialImage = deferGalleryImage ? "" : 'src="./assets/img/1784769503774.jpeg"';
   return `
     <header class="site-header">
       <a class="brand" href="#top">qihai</a>
@@ -40,7 +41,7 @@ export function hero() {
                 <img
                   class="hero-character-backdrop"
                   data-character-backdrop
-                  src="./assets/img/1784769503774.jpeg"
+                  ${initialImage}
                   alt=""
                   decoding="async"
                   draggable="false"
@@ -48,7 +49,7 @@ export function hero() {
                 <img
                   class="hero-character-image"
                   data-character-image
-                  src="./assets/img/1784769503774.jpeg"
+                  ${initialImage}
                   alt=""
                   decoding="async"
                   fetchpriority="high"

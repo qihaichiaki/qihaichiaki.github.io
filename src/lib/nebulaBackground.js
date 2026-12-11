@@ -148,7 +148,7 @@ const createParticle = (diff) => ({
   out: null
 });
 
-export const initNebulaBackground = () => {
+export const initNebulaBackground = ({ frameInterval, starPainter, pointerBursts = false } = {}) => {
   if (typeof window === "undefined" || typeof document === "undefined") return () => {};
 
   const host = document.body;
@@ -292,23 +292,25 @@ export const initNebulaBackground = () => {
     resetParticles();
   };
 
-  const update = () => {
-    state.cam.obj.x += (state.toX - state.cam.obj.x) * 0.05;
-    state.cam.obj.y += (state.toY - state.cam.obj.y) * 0.05;
+  const update = (step = 1) => {
+    const weight = step === 1 ? .05 : 1 - .95 ** step;
+    state.cam.obj.x += (state.toX - state.cam.obj.x) * weight;
+    state.cam.obj.y += (state.toY - state.cam.obj.y) * weight;
   };
 
-  const draw = () => {
+  const draw = (step = 1) => {
     ctx.clearRect(0, 0, state.width, state.height);
     state.cam.upd();
     const now = performance.now();
+    const stamp = starPainter?.();
 
-    state.rotObj.x += 0.1;
-    state.rotObj.y += 0.1;
-    state.rotObj.z += 0.1;
+    state.rotObj.x += 0.1 * step;
+    state.rotObj.y += 0.1 * step;
+    state.rotObj.z += 0.1 * step;
 
     for (let i = 0; i < state.particles.length; i += 1) {
       for (const axis of ["x", "y", "z"]) {
-        state.calc[i][axis] += state.vel;
+        state.calc[i][axis] += state.vel * step;
         if (state.calc[i][axis] > state.lim) state.calc[i][axis] = 0;
       }
 
@@ -332,6 +334,10 @@ export const initNebulaBackground = () => {
       if (!out || out.p <= 0) continue;
 
       const r = out.p * 2;
+      // 完全在视口外的粒子仍然推进坐标，只跳过无可见像素的绘制。
+      const reach = r * 1.13 + 1;
+      if (out.x + reach < 0 || out.x - reach > state.width || out.y + reach < 0 || out.y - reach > state.height) continue;
+      if (stamp) { stamp(ctx, out.x, out.y, r, i, now, state.night, colorStops); continue; }
       const gradient = ctx.createRadialGradient(out.x, out.y, out.p, out.x, out.y, r);
       const c = colorStops(i, now);
       gradient.addColorStop(0, c.c0);
@@ -364,10 +370,16 @@ export const initNebulaBackground = () => {
     }
   };
 
-  const frame = () => {
+  let lastPaint = 0;
+  const frame = (now) => {
     if (!state.running) return;
-    update();
-    draw();
+    const gap = frameInterval?.() || 0;
+    if (!gap || now - lastPaint >= gap || !lastPaint) {
+      const step = gap && lastPaint ? clamp((now - lastPaint) / (1000 / 60), .5, 4) : 1;
+      update(step);
+      draw(step);
+      lastPaint = now;
+    }
     if (!state.reduced) {
       state.raf = window.requestAnimationFrame(frame);
     }
@@ -450,8 +462,12 @@ export const initNebulaBackground = () => {
 
   window.addEventListener("pointermove", onPointerMove, { passive: true });
   window.addEventListener("touchmove", onTouchMove, { passive: true });
-  window.addEventListener("mousedown", onBurst);
-  window.addEventListener("touchstart", onBurst, { passive: true });
+  // 使用 Pointer Events 的页面每次触摸只触发一次，避免合成的鼠标事件重复加星。
+  if (pointerBursts) window.addEventListener("pointerdown", onBurst, {passive: true});
+  else {
+    window.addEventListener("mousedown", onBurst);
+    window.addEventListener("touchstart", onBurst, { passive: true });
+  }
   window.addEventListener("resize", onResize, { passive: true });
   document.addEventListener("visibilitychange", onVisibility);
 
@@ -472,6 +488,7 @@ export const initNebulaBackground = () => {
     window.removeEventListener("touchmove", onTouchMove);
     window.removeEventListener("mousedown", onBurst);
     window.removeEventListener("touchstart", onBurst);
+    window.removeEventListener("pointerdown", onBurst);
     window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVisibility);
 

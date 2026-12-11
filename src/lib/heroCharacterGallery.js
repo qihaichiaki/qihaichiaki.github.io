@@ -3,13 +3,14 @@ import { getDefaultSiteConfig } from "./siteConfig.js";
 const FALLBACK_IMAGE_SOURCES = [
   "./assets/img/1784769503774.jpeg",
   "./assets/img/1784026433667.jpeg",
-  "./assets/img/1780663854540.png",
   "./assets/img/1785285704879.jpeg",
   "./assets/img/1783535286062.png",
-  "./assets/img/IMG_1786931474270.png.jpg",
   "./assets/img/1784769500284.jpeg",
-  "./assets/img/Image_1785948086193_228.jpg",
-  "./assets/img/IMG_20260817_140111.jpg"
+  "./assets/img/20260828-134422.jpg",
+  "./assets/img/20260828-134430.png",
+  "./assets/img/20260828-134436.png",
+  "./assets/img/20260828-134441.jpg",
+  "./assets/img/20260828-134447.png"
 ];
 
 const IMAGE_DIRECTORY = "assets/img";
@@ -112,17 +113,17 @@ const createAsset = (src, name = "") => ({
 
 const FALLBACK_IMAGES = FALLBACK_IMAGE_SOURCES.map((src) => createAsset(src));
 
-const readStoredImageName = () => {
+const readStoredImageName = (key) => {
   try {
-    return window.localStorage.getItem(GALLERY_STATE_KEY) || "";
+    return window.localStorage.getItem(key) || "";
   } catch {
     return "";
   }
 };
 
-const storeImageName = (asset) => {
+const storeImageName = (asset, key) => {
   try {
-    window.localStorage.setItem(GALLERY_STATE_KEY, asset?.name || "");
+    window.localStorage.setItem(key, asset?.name || "");
   } catch {
     // 隐私模式或存储空间不可用时，不影响轮播本身。
   }
@@ -190,13 +191,15 @@ const applyProfile = (layer, profile) => {
   layer.style.setProperty("--contour-soft-ry", profile.softRadiusY);
 };
 
-const applyAsset = (layer, asset, metadata = null) => {
+const applyAsset = (layer, asset, metadata = null, managed = false) => {
   const foreground = layer.querySelector("[data-character-image]");
   const backdrop = layer.querySelector("[data-character-backdrop]");
   if (!foreground || !backdrop) return null;
 
-  foreground.src = asset.src;
-  backdrop.src = asset.src;
+  if (!managed) {
+    foreground.src = asset.src;
+    backdrop.src = asset.src;
+  }
   layer.dataset.characterSrc = asset.src;
   layer.dataset.characterName = asset.name;
   applyProfile(layer, selectImageProfile(metadata));
@@ -251,7 +254,7 @@ const discoverRepositoryImages = async (signal) => {
 
   const images = contents
     .filter((item) => item?.type === "file" && IMAGE_EXTENSION_PATTERN.test(String(item.name || "")))
-    .map((item) => createAsset(`./${String(item.path).replace(/^\/+/, "")}`, String(item.name || "")));
+    .map((item) => createAsset(`./${IMAGE_DIRECTORY}/${encodeURIComponent(item.name)}`, String(item.name)));
 
   return images.length ? sortImages(images) : FALLBACK_IMAGES;
 };
@@ -269,17 +272,21 @@ const discoverCharacterImages = async (signal) => {
   return discoverRepositoryImages(signal);
 };
 
-export const initHeroCharacterGallery = (selector = "[data-character-gallery]") => {
+export const initHeroCharacterGallery = (selector = "[data-character-gallery]", transitionDurationMs = TRANSITION_DURATION_MS, options = {}) => {
+  const loadImage = options.loadImage ?? preloadImage;
   const root = document.querySelector(selector);
   if (!root) return () => {};
 
   const layers = Array.from(root.querySelectorAll("[data-character-layer]"));
-  if (layers.length !== 2 || FALLBACK_IMAGES.length < 2) return () => {};
+  const initialImages = options.images ?? FALLBACK_IMAGES;
+  if (layers.length !== 2 || !initialImages.length) return () => {};
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const discoveryController = new AbortController();
-  const storedImageName = readStoredImageName();
-  let characterImages = [...FALLBACK_IMAGES];
+  const storageKey = options.storageKey ?? GALLERY_STATE_KEY;
+  const storedImageName = options.start || readStoredImageName(storageKey);
+  let characterImages = [...initialImages];
+  let discoveredWhileBusy;
   let currentIndex = Math.max(0, findImageIndexByName(characterImages, storedImageName));
   let activeLayerIndex = 0;
   let rotationTimer = 0;
@@ -288,6 +295,19 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
   let isPointerOver = false;
   let transitioning = false;
   let destroyed = false;
+  let hasAdvanced = false;
+  let finishNow = null;
+  // 正式渲染器在 presentStill 提交首张成画，历史对照仍使用原生 img 入场。
+  const managed = typeof options.presentStill === "function";
+  let firstVisible = !managed, opening = false, openingSrc = "", openingId = 0;
+  let pending = null, skipOnce = "";
+  let manualRequest = false;
+
+  const nextIndexFor = () => {
+    let index = (Math.max(0, currentIndex) + 1) % characterImages.length;
+    if (characterImages.length > 2 && characterImages[index].src === skipOnce) index = (index + 1) % characterImages.length;
+    return index;
+  };
 
   const updateAccessibleLabel = () => {
     const currentPosition = Math.max(0, currentIndex) + 1;
@@ -297,15 +317,68 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
     );
   };
 
-  const initialForeground = applyAsset(layers[0], characterImages[currentIndex]);
-  updateAccessibleLabel();
-  preloadImage(characterImages[currentIndex].src)
-    .then((metadata) => {
-      if (!destroyed) applyProfile(layers[0], selectImageProfile(metadata));
-    })
-    .catch(() => {});
-  initialForeground?.decode().catch(() => {});
-  window.requestAnimationFrame(() => root.classList.add("is-ready"));
+  const initialAsset = characterImages[currentIndex];
+  if (!managed) {
+    const initialForeground = applyAsset(layers[0], initialAsset);
+    updateAccessibleLabel();
+    loadImage(initialAsset.src).then(metadata => {
+      if (!destroyed && layers[0].dataset.characterName === initialAsset.name) applyProfile(layers[0], selectImageProfile(metadata));
+    }).catch(() => {});
+    initialForeground?.decode().catch(() => {});
+    window.requestAnimationFrame(() => root.classList.add("is-ready"));
+  }
+
+  async function openFirst(index = currentIndex) {
+    const id = ++openingId, choices = [...characterImages.slice(index), ...characterImages.slice(0, index)];
+    const active = layers[activeLayerIndex];
+    const previous = firstVisible && {name:active.dataset.characterName, src:active.dataset.characterSrc};
+    opening = true;
+    if (!firstVisible) {
+      root.dataset.artState = "opening";
+      root.classList.remove("is-ready");
+      root.setAttribute("aria-busy", "true"); root.setAttribute("aria-disabled", "true");
+      root.setAttribute("aria-label", "插画载入中");
+    }
+    for (const asset of choices) {
+      openingSrc = asset.src;
+      try {
+        const metadata = await loadImage(asset.src);
+        if (destroyed || id !== openingId) return;
+        const position = characterImages.findIndex(item => item.src === asset.src);
+        if (position < 0) continue;
+        // 首图的字节已验证，可让下一份网络传输与首图排版重叠。未开始任何退场或绘制。
+        if (!document.hidden && inView && !reducedMotion.matches && characterImages.length > 1)
+          loadImage(characterImages[(position + 1) % characterImages.length].src).catch(() => {});
+        // 先把原画、轮廓与光层画完整，再在同一次提交里恢复点击和计时。
+        options.presentStill(asset, layers[activeLayerIndex]);
+        applyAsset(layers[activeLayerIndex], asset, metadata, true);
+        currentIndex = position; firstVisible = true; opening = false; openingSrc = "";
+        root.classList.add("is-ready"); root.removeAttribute("aria-busy"); root.removeAttribute("aria-disabled");
+        updateAccessibleLabel(); syncRotation(); return;
+      } catch (error) {
+        if (destroyed || id !== openingId) return;
+        // 慢网有数据到达时继续等。一整段无进展或设备离线时交还重试，避免依次空等整个图库。
+        if (error?.name === "TimeoutError" || !navigator.onLine) {
+          if (!firstVisible && navigator.onLine) {
+            const failed = characterImages.findIndex(item => item.src === asset.src);
+            currentIndex = (failed + 1) % characterImages.length;
+          }
+          break;
+        }
+      }
+    }
+    opening = false; openingSrc = ""; root.removeAttribute("aria-busy"); root.removeAttribute("aria-disabled");
+    if (previous) {
+      // 目录更新时仍可能显示上个清单的成画。替代图都不可用时，保留它作为真正的当前项。
+      if (!characterImages.some(item => item.src === previous.src)) characterImages.push(previous);
+      currentIndex = characterImages.findIndex(item => item.src === previous.src);
+      updateAccessibleLabel(); syncRotation();
+    }
+    else {
+      root.dataset.artState = "unavailable";
+      root.setAttribute("aria-label", "插画暂未载入，点击重试");
+    }
+  }
 
   const clearRotationTimer = () => {
     window.clearTimeout(rotationTimer);
@@ -313,26 +386,30 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
   };
 
   const canRotate = () =>
-    !destroyed &&
+    !destroyed && firstVisible && !opening &&
     inView &&
     !isPointerOver &&
-    !root.matches(":hover") &&
+    !(window.matchMedia("(hover: hover)").matches && root.matches(":hover")) &&
     !document.hidden &&
     !reducedMotion.matches;
 
   const preloadFollowingImage = () => {
-    if (destroyed || characterImages.length < 2) return;
-    const followingIndex = (Math.max(0, currentIndex) + 1) % characterImages.length;
-    preloadImage(characterImages[followingIndex].src).catch(() => {});
+    if (!firstVisible || opening || destroyed || !inView || document.hidden || reducedMotion.matches || characterImages.length < 2) return;
+    const followingIndex = nextIndexFor();
+    const following = characterImages[followingIndex];
+    loadImage(following.src).then(() => {
+      if (!destroyed && inView && !document.hidden && !reducedMotion.matches && characterImages[nextIndexFor()]?.src === following.src) options.onFollowing?.(following);
+    }).catch(() => {});
   };
 
-  const scheduleRotation = (delay = ROTATION_INTERVAL_MS) => {
+  const scheduleRotation = (delay = options.stillDurationMs ?? ROTATION_INTERVAL_MS) => {
     clearRotationTimer();
     if (!canRotate() || transitioning || characterImages.length < 2) return;
     rotationTimer = window.setTimeout(showNextImage, delay);
   };
 
   const finishTransition = (currentLayer, nextLayer, nextIndex, nextLayerIndex) => {
+    finishNow = null;
     currentLayer.classList.remove("is-active", "is-leaving");
     nextLayer.classList.remove("is-entering");
     nextLayer.classList.add("is-active");
@@ -342,61 +419,115 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
     currentIndex = nextIndex;
     activeLayerIndex = nextLayerIndex;
     transitioning = false;
-    storeImageName(characterImages[currentIndex]);
+    hasAdvanced = true; skipOnce = "";
+    storeImageName(characterImages[currentIndex], storageKey);
     updateAccessibleLabel();
+    if (discoveredWhileBusy) {
+      const pending = discoveredWhileBusy;
+      discoveredWhileBusy = null;
+      applyDiscovered(pending).catch(() => scheduleRotation());
+      return;
+    }
     preloadFollowingImage();
     scheduleRotation();
   };
 
   async function showNextImage({ manual = false } = {}) {
-    if (destroyed || transitioning || characterImages.length < 2 || (!manual && !canRotate())) return;
+    if (destroyed || !firstVisible || opening || characterImages.length < 2) return;
+    if (transitioning) {
+      // 悬停会暂停自动轮播。若画面还在等待素材，单击可接手同一次请求；
+      // 已开始成像时，点击不再追加第二次切换。
+      if (manual && !root.classList.contains("is-transitioning")) manualRequest = true;
+      return;
+    }
+    if (!manual && !canRotate()) return;
 
-    const nextIndex = (Math.max(-1, currentIndex) + 1) % characterImages.length;
+    const nextIndex = nextIndexFor();
     const nextAsset = characterImages[nextIndex];
     const nextLayerIndex = activeLayerIndex === 0 ? 1 : 0;
     const currentLayer = layers[activeLayerIndex];
     const nextLayer = layers[nextLayerIndex];
 
     transitioning = true;
+    manualRequest = manual;
+    const request = managed ? new AbortController() : null;
+    pending = request;
     clearRotationTimer();
-
+    root.setAttribute("aria-busy", "true");
     try {
-      const metadata = await preloadImage(nextAsset.src);
-      if (destroyed) return;
-      if (!manual && !canRotate()) {
-        transitioning = false;
+      options.onRequest?.(characterImages[currentIndex], nextAsset);
+      const metadata = await loadImage(nextAsset.src);
+      if (destroyed || request?.signal.aborted) return;
+      if (!manualRequest && !canRotate()) {
+        pending = null; transitioning = false;
+        root.removeAttribute("aria-busy");
+        syncRotation();
         return;
       }
 
-      const foreground = applyAsset(nextLayer, nextAsset, metadata);
+      const foreground = applyAsset(nextLayer, nextAsset, metadata, managed);
       try {
-        await foreground?.decode();
+        if (!managed && !options.usesDecodedCanvas?.()) await foreground?.decode();
       } catch {
         // 已预载的图片即使 decode 不可用也可以正常显示。
       }
 
-      if (destroyed) return;
+      if (!reducedMotion.matches) await options.beforeTransition?.(characterImages[currentIndex], nextAsset, request?.signal, nextLayer);
+      if (destroyed || request?.signal.aborted) return;
+      pending = null;
+      if ((!manualRequest && !canRotate()) || document.hidden) {
+        transitioning = false;
+        root.removeAttribute("aria-busy");
+        syncRotation();
+        return;
+      }
+      if (managed && reducedMotion.matches) {
+        options.presentStill(nextAsset, nextLayer); finishTransition(currentLayer, nextLayer, nextIndex, nextLayerIndex); return;
+      }
       root.classList.add("is-transitioning");
-      root.setAttribute("aria-busy", "true");
       currentLayer.classList.add("is-leaving");
       nextLayer.classList.add("is-entering");
 
       window.clearTimeout(transitionTimer);
-      transitionTimer = window.setTimeout(
-        () => finishTransition(currentLayer, nextLayer, nextIndex, nextLayerIndex),
-        reducedMotion.matches ? 80 : TRANSITION_DURATION_MS
-      );
+      finishNow = () => finishTransition(currentLayer, nextLayer, nextIndex, nextLayerIndex);
+      transitionTimer = window.setTimeout(finishNow, reducedMotion.matches ? 80 : transitionDurationMs);
     } catch {
-      transitioning = false;
-      currentIndex = nextIndex;
+      if (destroyed || request?.signal.aborted) return;
+      pending = null; transitioning = false;
       root.removeAttribute("aria-busy");
+      if (managed) {
+        // 网络失败不会使作品永久离开图库。有其他素材时下次先试另一幅，两图时仍可重试。
+        skipOnce = nextAsset.src;
+        restoreSchedule(); return;
+      }
+      // 本次会话跳过不能解码的文件。继续以仍在显示的插画作为下一次离场的原画。
+      characterImages = characterImages.filter(asset => asset.src !== nextAsset.src);
+      currentIndex = Math.max(0, findImageIndexByName(characterImages, currentLayer.dataset.characterName));
+      updateAccessibleLabel();
       scheduleRotation(4_000);
     }
   }
 
+  function restoreSchedule() {
+    if (discoveredWhileBusy) {
+      const list = discoveredWhileBusy; discoveredWhileBusy = null;
+      applyDiscovered(list).catch(() => syncRotation());
+    } else syncRotation();
+  }
+
+  function cancelPending() {
+    if (!pending) return;
+    pending.abort(); pending = null; transitioning = false;
+    root.removeAttribute("aria-busy");
+    restoreSchedule();
+  }
+
   const handleManualAdvance = () => {
+    if (managed && !firstVisible && !opening) { openFirst(); return; }
     showNextImage({ manual: true });
   };
+  const handleEscape = event => { if (event.key === "Escape") cancelPending(); };
+  const retryOnline = () => { if (!firstVisible && !opening && !destroyed) openFirst(); };
 
   const updatePointerPosition = (event) => {
     if (reducedMotion.matches || event.pointerType === "touch") return;
@@ -430,40 +561,50 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
   };
 
   const syncRotation = () => {
+    if (pending && (!inView || document.hidden)) { cancelPending(); return; }
+    // 悬停只暂停自动轮播，保留下一幅的预载，供主动点击使用。
+    if (managed && !transitioning) preloadFollowingImage();
     if (canRotate()) {
-      preloadFollowingImage();
+      if (!managed) preloadFollowingImage();
       scheduleRotation();
     } else {
       clearRotationTimer();
     }
   };
 
+  const applyDiscovered = async (discoveredImages) => {
+    if (transitioning) {
+      discoveredWhileBusy = discoveredImages;
+      return;
+    }
+    const layer = layers[activeLayerIndex];
+    const restore = !hasAdvanced && !initialImages.some(asset => asset.name === storedImageName) &&
+      discoveredImages.some(asset => asset.name === storedImageName);
+    characterImages = discoveredImages;
+    if (managed && !firstVisible) {
+      currentIndex = Math.max(0, findImageIndexByName(characterImages, storedImageName));
+      if (!opening || !characterImages.some(image => image.src === openingSrc) ||
+          (restore && characterImages[currentIndex].src !== openingSrc)) openFirst();
+      return;
+    }
+    currentIndex = Math.max(0, findImageIndexByName(characterImages, restore ? storedImageName : layer.dataset.characterName));
+    const activeAsset = characterImages[currentIndex];
+    if (activeAsset.name !== layer.dataset.characterName) {
+      if (managed) { openFirst(); return; }
+      applyAsset(layer, activeAsset);
+      loadImage(activeAsset.src).then(metadata => {
+        if (!destroyed && layer.dataset.characterName === activeAsset.name) applyProfile(layer, selectImageProfile(metadata));
+      }).catch(() => {});
+    }
+    updateAccessibleLabel();
+    preloadFollowingImage();
+    scheduleRotation();
+  };
+
   const refreshCharacterImages = async () => {
     try {
       const discoveredImages = await discoverCharacterImages(discoveryController.signal);
-      if (destroyed) return;
-
-      const activeSource = layers[activeLayerIndex].dataset.characterSrc || "";
-      const activeName = layers[activeLayerIndex].dataset.characterName || storedImageName;
-      characterImages = discoveredImages;
-      currentIndex = characterImages.findIndex(
-        (asset) => asset.name === activeName || asset.src === activeSource
-      );
-      if (currentIndex < 0) {
-        currentIndex = 0;
-        const activeAsset = characterImages[currentIndex];
-        const metadata = await preloadImage(activeAsset.src);
-        if (destroyed) return;
-        const foreground = applyAsset(layers[activeLayerIndex], activeAsset, metadata);
-        try {
-          await foreground?.decode();
-        } catch {
-          // 已加载的替代图片即使 decode 不可用也可以继续显示。
-        }
-      }
-      updateAccessibleLabel();
-      preloadFollowingImage();
-      scheduleRotation();
+      if (!destroyed) await applyDiscovered(discoveredImages);
     } catch {
       // GitHub API 不可用时继续使用随站点发布的兜底图片列表。
     }
@@ -477,8 +618,24 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
     { threshold: 0.08 }
   );
 
+  const motionChanged = () => {
+    if (reducedMotion.matches && finishNow) {
+      window.clearTimeout(transitionTimer);
+      finishNow();
+    }
+    syncRotation();
+  };
+
+  const pageHide = (event) => {
+    if (event.persisted) clearRotationTimer();
+    else destroy();
+  };
+  const pageShow = (event) => { if (event.persisted) syncRotation(); };
+
   const destroy = () => {
     destroyed = true;
+    pending?.abort(); pending = null; ++openingId;
+    window.removeEventListener("keydown", handleEscape); window.removeEventListener("online", retryOnline);
     discoveryController.abort();
     clearRotationTimer();
     window.clearTimeout(transitionTimer);
@@ -487,9 +644,10 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
     root.removeEventListener("pointerenter", handlePointerEnter);
     root.removeEventListener("pointermove", updatePointerPosition);
     root.removeEventListener("pointerleave", handlePointerLeave);
-    reducedMotion.removeEventListener("change", syncRotation);
+    reducedMotion.removeEventListener("change", motionChanged);
     document.removeEventListener("visibilitychange", syncRotation);
-    window.removeEventListener("pagehide", destroy);
+    window.removeEventListener("pagehide", pageHide);
+    window.removeEventListener("pageshow", pageShow);
   };
 
   visibilityObserver.observe(root);
@@ -497,11 +655,15 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]") 
   root.addEventListener("pointerenter", handlePointerEnter);
   root.addEventListener("pointermove", updatePointerPosition);
   root.addEventListener("pointerleave", handlePointerLeave);
-  reducedMotion.addEventListener("change", syncRotation);
+  reducedMotion.addEventListener("change", motionChanged);
   document.addEventListener("visibilitychange", syncRotation);
-  window.addEventListener("pagehide", destroy, { once: true });
-  syncRotation();
-  refreshCharacterImages();
+  window.addEventListener("pagehide", pageHide);
+  window.addEventListener("pageshow", pageShow);
+  if (managed) {
+    window.addEventListener("keydown", handleEscape); window.addEventListener("online", retryOnline);
+    openFirst();
+  } else syncRotation();
+  if (!options.images) refreshCharacterImages();
 
   return destroy;
 };

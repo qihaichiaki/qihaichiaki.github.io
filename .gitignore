@@ -12,3 +12,8 @@ worker/*.jsonl
 npm-debug.log*
 .tmp-*.html
 .tmp-edge-*/
+# 本地预览和复核产物。经筛选的长期视觉基准保存在 docs/design/。
+/previews/
+/.artifacts/
+__pycache__/
+*.py[co]

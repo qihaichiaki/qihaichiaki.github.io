@@ -2,9 +2,12 @@
 
 一个用于 GitHub Pages 的个人网站模板，标题固定为 **qihai的世界**。
 
+设计维护见[首页主视觉基准](docs/design/HomeBaseline.md)、[历史版本与预览恢复](docs/design/VisualArchives.md)、[全站 UI/UX 审查](docs/design/SiteAudit.md)与[模块路线图](TODO.md)。
+
 ## 页面结构
 
 - 首页（`index.html`）
+  - [动态插画与素材维护](src/illustration/README.md)
   - 近期参与提交的前三个仓库
   - 最近 Star 的三个仓库
   - 最近添加的三篇博客预览
@@ -149,6 +152,8 @@ http://127.0.0.1:4173/tasks.html?apiBaseUrl=http://127.0.0.1:8787
 这样无需改动仓库中的正式 `apiBaseUrl`，只对当前本地浏览器会话生效。
 
 ## 发布到 GitHub Pages
+
+本地可用 `python scripts/BuildPages.py` 生成 `.artifacts/pages/`。工作流只上传这一目录，四个正式页面均能在没有本地预览、开发工具或私有服务端配置的情况下加载。
 
 1. 推送到 `main`
 2. 在仓库 Settings -> Pages 中选择 `GitHub Actions`

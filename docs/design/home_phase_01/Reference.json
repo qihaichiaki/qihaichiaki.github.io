@@ -1,0 +1,66 @@
+{
+  "browser": "Microsoft Edge 158.0.4370.61 (Windows)",
+  "deviceScaleFactor": 1,
+  "samples": {
+    "Day-Bouquet": {
+      "size": [
+        1394,
+        1480
+      ],
+      "sha": "8fd20f541f394c2cc4a7d07f4311cb2b7dd3a4b6c2ffe4f2194f86965ecc2ada",
+      "placement": [
+        "9.09091%",
+        "0%",
+        "81.9648%",
+        "100%",
+        "0.975"
+      ],
+      "art": "1784769503774.jpeg",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "day"
+    },
+    "Night-Group": {
+      "size": [
+        1480,
+        836
+      ],
+      "sha": "eb8b6ea9170e5a39e6049f143c4a4603b626992f5335cb9b218573df357c28d5",
+      "placement": [
+        "0%",
+        "17.6768%",
+        "100%",
+        "64.8148%",
+        "0.935"
+      ],
+      "art": "1783535286062.png",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "night"
+    },
+    "Day-Bouquet-Mobile": {
+      "size": [
+        1140,
+        1480
+      ],
+      "sha": "577c5523cfe04be27c6534572b2565db59437342ee2a23655fb09d4d90a56aff",
+      "placement": [
+        "0%",
+        "7.40741%",
+        "100%",
+        "85.1852%",
+        "0.975"
+      ],
+      "art": "1784769503774.jpeg",
+      "viewport": [
+        390,
+        844
+      ],
+      "theme": "day"
+    }
+  }
+}
