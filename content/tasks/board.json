@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "qihai task board",
-  "updatedAt": "2026-12-12T18:02:31.250Z",
+  "updatedAt": "2026-12-12T18:06:13.141Z",
   "updatedBy": "qihaichiaki",
   "columns": [
     {
@@ -111,14 +111,14 @@
     {
       "id": "task-fbvkeqq2",
       "title": "ifscape",
-      "description": "ai辅助游戏引擎",
+      "description": "ai辅助游戏引擎(Astra大人神了)",
       "tags": [
         "引擎开发",
         "AI"
       ],
       "columnId": "active",
       "createdAt": "2026-12-12T18:01:48.559Z",
-      "updatedAt": "2026-12-12T18:02:16.693Z"
+      "updatedAt": "2026-12-12T18:06:11.576Z"
     }
   ]
 }
