@@ -1,22 +1,22 @@
 import { blogPage } from "./components/blogPage.js";
 import { siteHeader } from "./components/siteHeader.js";
+import { icon } from "./lib/icons.js";
 import { parseMarkdown } from "./lib/markdown.js";
 import { initNebulaBackground } from "./lib/nebulaBackground.js";
 import { fetchRemotePosts, pushRemotePost } from "./lib/postsApi.js";
 import { deletePostDraft, listPostDrafts, savePostDraft } from "./lib/postDraftsStore.js";
 import { initSiteHeaderAuth } from "./lib/siteHeaderAuth.js";
 
-document.querySelector("#app").innerHTML = renderPageWithHeader(blogPage(), {
-  homeHref: "./index.html#top",
-  currentPage: "blog"
-});
+document.querySelector("#app").innerHTML = siteHeader({currentPage: "blog"}) + blogPage();
 document.body.classList.add("blog-page");
 initNebulaBackground();
 
-function renderPageWithHeader(markup, headerOptions) {
-  return `${siteHeader(headerOptions)}${String(markup || "").replace(/^\s*<header class="site-header">[\s\S]*?<\/header>\s*/, "")}`;
-}
-
+const narrow = matchMedia("(max-width: 780px)");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const search = document.querySelector("#catalog-search");
+const instantTop = (top = 0) => window.scrollTo({ top, behavior: "instant" });
+const plainClick = (e) => !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.button;
+history.scrollRestoration = "manual";
 const urlParams = new URLSearchParams(window.location.search);
 const state = {
   posts: [],
@@ -150,21 +150,17 @@ const syncOwnerActions = () => {
   }
 };
 
-const syncUrl = () => {
-  if (state.view === "editor") return;
-
+const blogUrl = (post) => {
   const url = new URL(window.location.href);
-  if (state.view === "detail" && state.activeFile) {
-    url.searchParams.set("post", state.activeFile);
-    const post = state.posts.find((item) => item.file === state.activeFile);
-    if (post) {
-      url.searchParams.set("module", getModuleOf(post));
-    }
+  url.hash = "";
+  if (post) {
+    url.searchParams.set("post", post.file);
+    url.searchParams.set("module", getModuleOf(post));
   } else {
     url.searchParams.delete("post");
     url.searchParams.delete("module");
   }
-  window.history.replaceState(null, "", url.toString());
+  return url.href;
 };
 
 const setView = (view) => {
@@ -177,6 +173,7 @@ const setView = (view) => {
   if (!views.catalog || !views.detail || !views.drafts || !views.editor) return;
 
   state.view = view;
+  document.querySelector(".blog-page-main").dataset.view = view;
   Object.entries(views).forEach(([name, element]) => {
     element.classList.toggle("is-hidden", name !== view);
   });
@@ -189,13 +186,14 @@ const setView = (view) => {
 
   syncTocBookmark();
   syncArticleTopButton();
-  syncUrl();
 };
 
 const syncTocBookmark = () => {
   const bookmark = document.querySelector("#toc-bookmark");
   if (!bookmark) return;
   bookmark.classList.toggle("is-visible", state.view === "detail" && state.tocCollapsed);
+  bookmark.inert = !state.tocCollapsed;
+  bookmark.setAttribute("aria-expanded", String(!state.tocCollapsed));
 };
 
 const setTocCollapsed = (collapsed) => {
@@ -213,10 +211,7 @@ const setTocCollapsed = (collapsed) => {
   toggle.setAttribute("aria-label", state.tocCollapsed ? "展开文章目录" : "收起文章目录");
   toggle.setAttribute("aria-expanded", String(!state.tocCollapsed));
 
-  const icon = toggle.querySelector(".rail-collapse-icon");
-  if (icon) {
-    icon.textContent = state.tocCollapsed ? ">" : "<";
-  }
+  stack.inert = state.tocCollapsed;
   syncTocBookmark();
 };
 
@@ -243,11 +238,11 @@ const renderPostMeta = (post, minutes) => {
 
   meta.innerHTML = `
     <p class="meta-kicker">${escapeText(getModuleOf(post).toUpperCase())}</p>
-    <h2>${escapeText(post.title)}</h2>
+    <h1 tabindex="-1">${escapeText(post.title)}</h1>
     <div class="meta-row">
-      <span>提交 ${escapeText(formatPostTimestamp(getCreatedAtOf(post)))}</span>
-      <span>更新 ${escapeText(formatPostTimestamp(getUpdatedAtOf(post)))}</span>
-      <span>${minutes} 分钟阅读</span>
+      <span>发布于 ${escapeText(formatPostTimestamp(getCreatedAtOf(post), { short:true }))}</span>
+      ${getUpdatedAtOf(post) !== getCreatedAtOf(post) ? `<span>更新于 ${escapeText(formatPostTimestamp(getUpdatedAtOf(post), { short:true }))}</span>` : ""}
+      <span>${icon("clock")} ${minutes} 分钟</span>
     </div>
     ${post.summary ? `<p class="meta-summary">${escapeText(post.summary)}</p>` : ""}
   `;
@@ -276,13 +271,13 @@ const renderArticleToc = (headings) => {
 
   tocRoot.querySelectorAll(".toc-link").forEach((link) => {
     link.addEventListener("click", (event) => {
+      if (!plainClick(event)) return;
       event.preventDefault();
-      const target = document.getElementById(link.dataset.id || "");
+      const target = document.querySelector("#blog-content #" + CSS.escape(link.dataset.id));
       if (!target) return;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      if (window.matchMedia("(max-width: 780px)").matches) {
-        setTocCollapsed(true);
-      }
+      history.replaceState(history.state, "", link.href);
+      if (narrow.matches) setTocCollapsed(true);
+      jumpToHeading(target);
     });
   });
 };
@@ -298,7 +293,15 @@ const bindArticleTocObserver = () => {
       const active = link.dataset.id === id;
       link.classList.toggle("is-active", active);
       if (active) {
-        link.scrollIntoView({ block: "nearest" });
+        link.setAttribute("aria-current", "location");
+        // 仅在目录内部滚动，避免把正文带离读者的位置。
+        const list = link.parentElement;
+        const item = link.getBoundingClientRect();
+        const panel = list.getBoundingClientRect();
+        if (item.top < panel.top) list.scrollTop += item.top-panel.top;
+        else if (item.bottom > panel.bottom) list.scrollTop += item.bottom-panel.bottom;
+      } else {
+        link.removeAttribute("aria-current");
       }
     });
   };
@@ -334,9 +337,11 @@ const syncReadingProgress = () => {
   if (!progress || !article || state.view !== "detail") return;
 
   const articleTop = article.getBoundingClientRect().top + window.scrollY;
-  const readableHeight = Math.max(article.scrollHeight - window.innerHeight * 0.55, 1);
-  const percent = Math.min(100, Math.max(0, Math.round(((window.scrollY - articleTop + 120) / readableHeight) * 100)));
-  progress.textContent = `已阅读 ${percent}%`;
+  const start = Math.max(0,articleTop-120);
+  const readableHeight = Math.max(document.documentElement.scrollHeight-innerHeight-start, 1);
+  const percent = Math.min(100, Math.max(0, Math.round(((window.scrollY-start) / readableHeight) * 100)));
+  const label = `已阅读 ${percent}%`;
+  if (progress.textContent !== label) progress.textContent = label;
 };
 
 const markCatalogActive = () => {
@@ -356,9 +361,16 @@ const renderCatalog = () => {
     return;
   }
 
-  const groupedPosts = groupPostsByModule(state.posts);
+  const query = search.value.trim().toLowerCase();
+  const matches = state.posts.filter(post => [post.title, getModuleOf(post), post.summary]
+    .some(value => value?.toLowerCase().includes(query)));
+  const groupedPosts = groupPostsByModule(matches);
   if (meta) {
-    meta.textContent = `${state.posts.length} 篇 · ${groupedPosts.length} 个分类`;
+    meta.textContent = `${matches.length} 篇 · ${groupedPosts.length} 个分类`;
+  }
+  if (!matches.length) {
+    root.innerHTML = '<p class="empty">没有找到相关文章，试试其他关键词。</p>';
+    return;
   }
 
   root.innerHTML = groupedPosts
@@ -373,14 +385,14 @@ const renderCatalog = () => {
             ${posts
               .map(
                 (post) => `
-                  <button class="catalog-post-btn ${post.file === state.activeFile ? "is-active" : ""}" data-file="${escapeText(post.file)}" type="button">
+                  <a href="${escapeText(blogUrl(post))}" class="catalog-post-btn ${post.file === state.activeFile ? "is-active" : ""}" data-file="${escapeText(post.file)}">
                     <span class="catalog-post-main">
                       <strong>${escapeText(post.title)}</strong>
                       ${post.summary ? `<em>${escapeText(post.summary)}</em>` : ""}
                     </span>
                     <time datetime="${escapeText(getUpdatedAtOf(post))}">${escapeText(formatPostTimestamp(getUpdatedAtOf(post), { short: true }))}</time>
-                    <span class="catalog-post-arrow" aria-hidden="true">↗</span>
-                  </button>
+                    <span class="catalog-post-arrow">${icon("arrowRight")}</span>
+                  </a>
                 `
               )
               .join("")}
@@ -391,49 +403,135 @@ const renderCatalog = () => {
     .join("");
 };
 
+const jumpToHeading = (heading) => {
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+  heading.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth", block: "start" });
+};
+
+// 延迟加载的图片会推移下方章节，直达链接需等前面的图像排版完成后再校准一次。
+const locateSection = async (article) => {
+  if (!location.hash) return;
+  let id;
+  try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
+  const target = article.querySelector("#" + CSS.escape(id));
+  if (!target) return;
+  const cancel = new AbortController();
+  const stop = () => cancel.abort();
+  for (const type of ["wheel","pointerdown","keydown","touchstart"]) {
+    window.addEventListener(type,stop,{once:true, passive:true, signal:cancel.signal});
+  }
+  const align = () => target.scrollIntoView({behavior:"instant",block:"start"});
+  target.tabIndex = -1;
+  target.focus({preventScroll:true});
+  align();
+  const earlier = [...article.querySelectorAll("img")].filter(img =>
+    !img.complete && img.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
+  await Promise.allSettled([document.fonts.ready,...earlier.map(img => {
+    img.loading = "eager";
+    return img.decode();
+  })]);
+  if (target.isConnected && state.view === "detail" && !cancel.signal.aborted) align();
+  stop();
+};
+
+let reading;
 const renderPostContent = async (post, providedMarkdown = null) => {
   const contentRoot = document.querySelector("#blog-content");
   if (!contentRoot) return;
-
+  reading?.abort();
+  reading = new AbortController();
+  const { signal } = reading;
+  clearTocObserver();
+  state.activeFile = post.file;
+  state.activeMarkdown = "";
+  markCatalogActive();
+  setView("detail");
+  instantTop();
+  document.title = `${post.title} | qihai的世界`;
+  document.querySelector("#back-to-catalog").href = blogUrl();
+  document.querySelector("#blog-meta").innerHTML = '<p class="loading" role="status">正在读取文章…</p>';
+  document.querySelector("#article-toc").replaceChildren();
+  contentRoot.replaceChildren();
   try {
     let markdown = providedMarkdown;
     if (typeof markdown !== "string") {
-      const response = await fetch(`./content/posts/${post.file}`);
+      const response = await fetch(`./content/posts/${post.file}`, { signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       markdown = await response.text();
     }
 
+    if (signal.aborted) return;
     const rendered = parseMarkdown(markdown);
     contentRoot.innerHTML = rendered.html;
     renderPostMeta(post, calcReadMinutes(markdown));
     renderArticleToc(rendered.headings);
     bindArticleTocObserver();
 
-    state.activeFile = post.file;
     state.activeMarkdown = markdown;
-    markCatalogActive();
-    setView("detail");
-    document.title = `${post.title} | qihai的世界`;
+    if (state.view === "detail") {
+      document.querySelector("#blog-meta h1").focus({preventScroll:true});
+      locateSection(contentRoot);
+    }
     window.requestAnimationFrame(syncReadingProgress);
   } catch {
-    contentRoot.innerHTML = '<p class="empty">文章加载失败，请检查 Markdown 文件。</p>';
+    if (signal.aborted) return;
+    document.querySelector("#blog-meta").textContent = post.title;
+    contentRoot.innerHTML = '<p class="empty" role="alert">文章加载失败。</p><button type="button" class="btn btn-sub">重新加载</button>';
+    contentRoot.querySelector("button").onclick = () => renderPostContent(post);
     renderArticleToc([]);
-    setView("detail");
   }
 };
 
 const openPost = async (file) => {
   const post = state.posts.find((item) => item.file === file);
   if (!post) return;
-  await renderPostContent(post);
   if (window.matchMedia("(max-width: 1160px)").matches) {
     setTocCollapsed(true);
   }
+  await renderPostContent(post);
 };
 
 const showCatalog = () => {
+  reading?.abort();
   clearTocObserver();
   setView("catalog");
+  const current = history.state;
+  if (current?.catalog) {
+    search.value = current.query || "";
+    renderCatalog();
+    const link = [...document.querySelectorAll(".catalog-post-btn")].find(el => el.dataset.file === current.file);
+    link?.focus({preventScroll:true});
+    instantTop(current.y);
+    if (link && (link.getBoundingClientRect().top < 70 || link.getBoundingClientRect().bottom > innerHeight)) {
+      link.scrollIntoView({block:"center", behavior:"instant"});
+    }
+  } else instantTop();
+};
+
+const visitPost = (post, markdown) => {
+  const fromCatalog = !new URL(location.href).searchParams.has("post");
+  if (fromCatalog) {
+    history.replaceState({catalog:true, file:post.file, y:scrollY, query:search.value}, "", blogUrl());
+    history.pushState({fromCatalog:true}, "", blogUrl(post));
+  } else {
+    history.replaceState(history.state, "", blogUrl(post));
+  }
+  if (matchMedia("(max-width: 1160px)").matches) setTocCollapsed(true);
+  return renderPostContent(post, markdown);
+};
+
+const backToCatalog = async (event) => {
+  if (!plainClick(event)) return;
+  event.preventDefault();
+  if (state.view === "editor" && !(await closeEditor())) return;
+  if (history.state?.fromCatalog) {
+    history.back();
+  } else {
+    history.replaceState(null,"",blogUrl());
+    showCatalog();
+    document.querySelector("#blog-catalog-view h1").focus({preventScroll:true});
+  }
 };
 
 const formatDraftTime = (value) => {
@@ -497,6 +595,8 @@ const refreshDrafts = async () => {
 const showDrafts = async () => {
   if (!canEditPosts()) return;
   setView("drafts");
+  instantTop();
+  document.querySelector("#close-drafts-button").focus({ preventScroll:true });
   await refreshDrafts();
 };
 
@@ -532,16 +632,20 @@ const syncEditorBusy = () => {
   const deleteDraftButton = document.querySelector("#delete-current-draft");
   const insertImageButton = document.querySelector("#insert-post-image");
   const busy = state.editor.loading || state.editor.saving || state.editor.imageBusy;
-  const unavailable = busy || state.editor.loadFailed;
+  const unavailable = busy || !canEditPosts();
   if (form) {
     form.setAttribute("aria-busy", String(busy));
-    form.querySelectorAll("input, textarea").forEach((control) => {
+    form.querySelectorAll("input, textarea, [data-image-action]").forEach((control) => {
       control.disabled = unavailable;
     });
   }
+  document.querySelector("#save-local-post").disabled = unavailable;
+  document.querySelector("#close-post-editor").disabled = state.editor.saving || state.editor.imageBusy;
+  document.querySelector("#check-remote").disabled = unavailable;
+  document.querySelector("#accept-remote-base").disabled = unavailable;
   if (saveButton) {
-    saveButton.disabled = unavailable || state.editor.draftConflict;
-    saveButton.textContent = state.editor.saving ? "正在同步..." : "同步到 GitHub";
+    saveButton.disabled = unavailable || state.editor.draftConflict || state.editor.loadFailed;
+    saveButton.textContent = state.editor.saving ? "正在同步…" : "同步到 GitHub";
   }
   if (deleteDraftButton) {
     const hasSavedDraft = state.drafts.some((draft) => draft.id === state.editor.currentDraftId);
@@ -550,8 +654,86 @@ const syncEditorBusy = () => {
   }
   if (insertImageButton) {
     insertImageButton.disabled = unavailable;
-    insertImageButton.textContent = state.editor.imageBusy ? "处理中..." : "插入图片";
+    insertImageButton.innerHTML = icon("image") + (state.editor.imageBusy ? "处理中…" : "插入图片");
   }
+};
+
+const switchPane = (preview, focus = false) => {
+  const workspace = document.querySelector(".post-editor-workspace");
+  const source = document.querySelector("#post-content-input");
+  const output = document.querySelector("#post-preview-content");
+  const prior = preview ? source : output;
+  const next = preview ? output : source;
+  if (focus && workspace.classList.contains("show-preview") === preview) {
+    next.focus({preventScroll:true});
+    return;
+  }
+  if (focus) prior.dataset.scroll = prior.scrollTop;
+  workspace.classList.toggle("show-preview", preview);
+  document.querySelector("#show-preview").setAttribute("aria-pressed", String(preview));
+  document.querySelector("#show-source").setAttribute("aria-pressed", String(!preview));
+  if (focus) {
+    next.focus({preventScroll:true});
+    next.scrollTop = Number(next.dataset.scroll || 0);
+  }
+};
+
+const expand = (id, open) => {
+  const control = document.getElementById(id);
+  const panel = document.getElementById(control.getAttribute("aria-controls"));
+  panel.hidden = !open;
+  control.setAttribute("aria-expanded", String(open));
+};
+
+// 冲突说明与本地保存结果分开放置，继续输入不会冲掉需要核对的提示。
+const showRecovery = (message) => {
+  document.querySelector("#post-recovery").hidden = !message;
+  document.querySelector("#recovery-note").textContent = message || "";
+  document.querySelector("#remote-review").hidden = true;
+  state.editor.review = null;
+};
+
+const checkRemote = async () => {
+  const editor = state.editor;
+  if (!canEditPosts() || editor.loading || editor.saving || editor.imageBusy) return;
+  const check = document.querySelector("#check-remote");
+  check.disabled = true;
+  showRecovery("正在核对 GitHub 版本…");
+  try {
+    const remote = await fetchRemotePosts(state.auth.config, editor.originalFile);
+    if (state.view !== "editor" || state.editor !== editor) return;
+    const post = remote.post;
+    if (!editor.originalFile) {
+      editor.indexSha = remote.indexSha;
+      editor.loadFailed = editor.draftConflict = false;
+      showRecovery();
+      setEditorStatus("已更新文章目录，可以继续写作。");
+    } else {
+      editor.review = remote;
+      const meta = post.metadata || remote.posts.find(p => p.file === editor.originalFile) || {};
+      document.querySelector("#recovery-note").textContent = "已读取 GitHub 当前版本。你的本地草稿保持不变。";
+      document.querySelector("#remote-heading").textContent = [meta.title,meta.module,meta.summary].filter(Boolean).join(" · ");
+      document.querySelector("#remote-source").value = post.content;
+      document.querySelector("#remote-review").hidden = false;
+    }
+  } catch {
+    if (state.editor === editor) showRecovery("暂时无法核对远端。可以继续写作并保存在本机，稍后再试。");
+  } finally {
+    if (state.editor === editor) syncEditorBusy();
+  }
+};
+
+const acceptRemoteBase = () => {
+  const editor = state.editor;
+  const remote = editor.review;
+  if (!remote?.post || !canEditPosts()) return;
+  editor.indexSha = remote.indexSha;
+  editor.postSha = remote.post.sha;
+  editor.loadFailed = editor.draftConflict = false;
+  showRecovery();
+  markEditorChanged({preview:false});
+  syncEditorBusy();
+  saveCurrentDraft();
 };
 
 const fillModuleOptions = () => {
@@ -577,9 +759,11 @@ const renderEditorPreview = () => {
     result[asset.path] = sourceUrl;
     return result;
   }, {});
+  const scroll = preview.scrollTop;
   preview.innerHTML = markdown.trim()
     ? parseMarkdown(markdown, { imageSources }).html
     : '<p class="post-preview-empty">预览将在这里显示。</p>';
+  preview.scrollTop = scroll;
 };
 
 const scheduleEditorPreview = () => {
@@ -642,7 +826,7 @@ const renderEditorImages = () => {
     const asset = path ? state.editor.assetUpserts.find((item) => item.path === path) : null;
     const previewUrl = getPostImagePreviewUrl(image.source, asset);
     const name = image.alt.trim() || image.source.split("/").pop() || "图片";
-    const status = asset ? "待上传" : path ? "仓库图片" : "外部图片";
+    const status = asset ? "待上传" : path ? "仓库图片" : /^https?:/i.test(image.source) ? "外部图片" : "文内引用";
     return `
       <div class="post-image-item" data-image-index="${index}">
         ${previewUrl ? `<img src="${escapeText(previewUrl)}" alt="" />` : '<span class="post-image-placeholder">IMG</span>'}
@@ -689,10 +873,14 @@ const renderEditorImages = () => {
 
   const pendingCount = state.editor.assetUpserts.length;
   const deleteCount = state.editor.assetDeletes.length;
-  summary.textContent = images.length || pendingCount || deleteCount
-    ? `${images.length} 张${pendingCount ? ` · ${pendingCount} 待上传` : ""}${deleteCount ? ` · ${deleteCount} 待删除` : ""}`
-    : "";
-  root.innerHTML = rows.join("");
+  summary.hidden = !rows.length;
+  summary.textContent = `配图 ${images.length}${pendingCount ? ` · ${pendingCount} 待上传` : ""}${deleteCount ? ` · ${deleteCount} 待删除` : ""}`;
+  if (!rows.length) expand("post-image-summary", false);
+  const next = rows.join("");
+  if (state.editor.imageRows !== next) {
+    root.innerHTML = next;
+    state.editor.imageRows = next;
+  }
 };
 
 const markEditorChanged = ({ preview = true } = {}) => {
@@ -701,7 +889,7 @@ const markEditorChanged = ({ preview = true } = {}) => {
   state.editor.draftVersion += 1;
   if (preview) scheduleEditorPreview();
   renderEditorImages();
-  setEditorStatus("有尚未同步的修改");
+  setEditorStatus("正在保存本地草稿…");
   scheduleDraftSave();
 };
 
@@ -779,6 +967,7 @@ const handlePostImageSelection = async (files) => {
   syncEditorBusy();
   try {
     const assets = await Promise.all(selected.map(preparePostImage));
+    switchPane(false);
     state.editor.assetUpserts.push(...assets);
     const markdown = assets.map((asset) => `![${asset.alt}](./content/posts/${asset.path})`).join("\n\n");
     insertMarkdownAtCursor(markdown);
@@ -790,6 +979,7 @@ const handlePostImageSelection = async (files) => {
     const input = document.querySelector("#post-image-input");
     if (input) input.value = "";
     syncEditorBusy();
+    document.querySelector("#post-content-input").focus({preventScroll:true});
   }
 };
 
@@ -870,8 +1060,10 @@ const clearDraftSaveTimer = () => {
   state.draftSaveTimer = 0;
 };
 
-const saveCurrentDraft = async ({ silent = false } = {}) => {
-  if (!state.editor.currentDraftId || state.editor.loading || state.editor.loadFailed || state.editor.saving) return false;
+let writingDraft = Promise.resolve();
+const saveCurrentDraft = async ({ silent = false, beforeSync = false } = {}) => {
+  const editor = state.editor;
+  if (!editor.currentDraftId || editor.loading || (editor.saving && !beforeSync)) return false;
 
   clearDraftSaveTimer();
   const savedVersion = state.editor.draftVersion;
@@ -883,7 +1075,9 @@ const saveCurrentDraft = async ({ silent = false } = {}) => {
     createdAt: state.editor.draftCreatedAt || now,
     updatedAt: now,
     base: {
-      postSha: state.editor.postSha
+      postSha: editor.postSha,
+      indexSha: editor.indexSha,
+      needsReview: editor.draftConflict || editor.loadFailed
     },
     metadata: {
       createdAt: state.editor.createdAt,
@@ -897,22 +1091,26 @@ const saveCurrentDraft = async ({ silent = false } = {}) => {
   };
 
   try {
-    await savePostDraft(draft);
+    // 定时保存、快捷键、退出写作可能相邻触发，按输入顺序提交本地事务。
+    const write = writingDraft.then(() => savePostDraft(draft));
+    writingDraft = write.catch(() => {});
+    await write;
+    if (editor !== state.editor || editor.currentDraftId !== draft.id) return false;
     state.editor.draftCreatedAt = draft.createdAt;
     if (state.editor.draftVersion === savedVersion) {
       state.editor.draftPending = false;
     }
     upsertDraftState(draft);
-    const editorStatus = document.querySelector("#post-editor-status");
-    if (!silent && state.view === "editor" && !editorStatus?.classList.contains("is-error")) {
-      setEditorStatus(`草稿已保存 ${formatDraftTime(now)}`, "success");
+    if (!silent && !editor.saving && !editor.draftPending && state.view === "editor") {
+      setEditorStatus(`已存本机 · ${formatDraftTime(now)}`, "success");
     }
     if (state.editor.draftPending) {
       scheduleDraftSave();
     }
     return true;
   } catch {
-    if (!silent && state.view === "editor") {
+    if (state.view === "editor" && state.editor === editor) {
+      editor.draftPending = true;
       setEditorStatus("草稿保存失败，请暂时不要关闭页面。", "error");
     }
     return false;
@@ -928,6 +1126,7 @@ function scheduleDraftSave() {
 }
 
 const removeDraft = async (id) => {
+  await writingDraft;
   await deletePostDraft(id);
   state.drafts = state.drafts.filter((draft) => draft.id !== id);
   renderDrafts();
@@ -946,6 +1145,7 @@ const validateEditorPost = (post) => {
 
 const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
   if (!canEditPosts()) return;
+  const entryView = state.view;
 
   releaseEditorImageUrls();
 
@@ -959,7 +1159,7 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
 
   const currentPost = mode === "edit" ? state.posts.find((post) => post.file === originalFile) : null;
   let localPost = null;
-  if (currentPost) {
+  if (currentPost && !restoredDraft) {
     let content = state.activeFile === originalFile ? state.activeMarkdown : "";
     if (!content) {
       try {
@@ -972,6 +1172,7 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
     localPost = { ...currentPost, content };
   }
 
+  if (!canEditPosts() || state.view !== entryView) return;
   state.previousView = returnView || (["detail", "drafts"].includes(state.view) ? state.view : "catalog");
   state.editor = {
     mode,
@@ -982,8 +1183,9 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
     draftCreatedAt: String(restoredDraft?.createdAt || ""),
     draftPending: false,
     draftVersion: 0,
-    indexSha: "",
-    postSha: "",
+    returnScroll: scrollY,
+    indexSha: restoredDraft?.base?.indexSha || "",
+    postSha: restoredDraft?.base?.postSha || "",
     dirty: false,
     loading: true,
     loadFailed: false,
@@ -995,10 +1197,20 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
       : [],
     assetDeletes: Array.isArray(restoredDraft?.assets?.deletes) ? restoredDraft.assets.deletes.map(normalizeAssetDelete) : []
   };
+  const editor = state.editor;
   setView("editor");
+  instantTop();
+  switchPane(false);
+  expand("toggle-post-info", mode === "new");
+  expand("post-image-summary", false);
+  showRecovery();
+  for (const selector of ["#post-content-input","#post-preview-content"]) {
+    const pane = document.querySelector(selector);
+    pane.scrollTop = 0;
+    delete pane.dataset.scroll;
+  }
   const editorTargetTitle = String(restoredDraft?.post?.title || currentPost?.title || "").trim();
   document.title = `${mode === "edit" && editorTargetTitle ? `编辑：${editorTargetTitle}` : mode === "edit" ? "编辑文章" : "新建文章"} | qihai的世界`;
-  document.querySelector("#post-editor-kicker").textContent = mode === "edit" ? "EDIT POST" : "NEW POST";
   document.querySelector("#post-editor-title").textContent = mode === "edit" && editorTargetTitle ? `编辑：${editorTargetTitle}` : mode === "edit" ? "编辑文章" : "新建文章";
   if (restoredDraft?.post) {
     setEditorValues(restoredDraft.post);
@@ -1013,6 +1225,7 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
 
   try {
     const remote = await fetchRemotePosts(state.auth.config, mode === "edit" ? originalFile : "");
+    if (editor !== state.editor || state.view !== "editor") return;
     state.posts = Array.isArray(remote.posts) ? remote.posts : state.posts;
     state.editor.indexSha = String(remote.indexSha || "");
     const remotePostSha = String(remote.post?.sha || "");
@@ -1026,7 +1239,10 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
     state.editor.createdAt = String(restoredDraft?.metadata?.createdAt || getCreatedAtOf(remoteMetadata));
     state.editor.updatedAt = String(restoredDraft?.metadata?.updatedAt || getUpdatedAtOf(remoteMetadata));
     state.editor.postSha = mode === "edit" && draftPostSha ? draftPostSha : remotePostSha;
-    state.editor.draftConflict = Boolean(mode === "edit" && draftPostSha && draftPostSha !== remotePostSha);
+    state.editor.draftConflict = Boolean(mode === "edit" && restoredDraft && (
+      restoredDraft.base?.needsReview || draftPostSha !== remotePostSha ||
+      (restoredDraft.base?.indexSha && restoredDraft.base.indexSha !== remote.indexSha)
+    ));
     renderCatalog();
     fillModuleOptions();
 
@@ -1034,7 +1250,8 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
       setEditorValues(restoredDraft.post);
       state.editor.dirty = true;
       if (state.editor.draftConflict) {
-        setEditorStatus("远端文章已变化，此草稿不能直接同步。", "error");
+        showRecovery("远端版本需要核对。请先检查差异，再同步到 GitHub。");
+        setEditorStatus("已恢复本地草稿");
       } else {
         setEditorStatus("已恢复草稿", "success");
       }
@@ -1046,31 +1263,35 @@ const openEditor = async (mode, { draft = null, returnView = "" } = {}) => {
         title: "",
         module: state.posts[0] ? getModuleOf(state.posts[0]) : "杂记",
         summary: "",
-        content: "# 文章标题\n\n"
+        content: ""
       });
       setEditorStatus("已读取远端最新版本", "success");
     }
     renderEditorVersion();
   } catch (error) {
-    state.editor.loadFailed = true;
-    const suffix = mode === "edit" && (restoredDraft?.post || localPost?.content) ? "已保留原文章，当前不可同步。" : "";
-    setEditorStatus(`读取失败：${error.message}${suffix ? ` ${suffix}` : ""}`, "error");
+    if (editor !== state.editor || state.view !== "editor") return;
+    editor.loadFailed = true;
+    showRecovery("暂时无法读取 GitHub 版本。可以保存到本机，核对远端后再同步。");
+    setEditorStatus(restoredDraft ? "已恢复本地草稿" : localPost?.content ? "已打开本站版本" : "正在本地写作");
   } finally {
-    state.editor.loading = false;
-    syncEditorBusy();
-    document.querySelector("#post-title-input")?.focus();
+    editor.loading = false;
+    if (editor === state.editor && state.view === "editor") {
+      syncEditorBusy();
+      document.querySelector(mode === "new" ? "#post-title-input" : "#post-content-input")?.focus({preventScroll:true});
+    }
   }
 };
 
 async function closeEditor({ force = false, skipDraftSave = false } = {}) {
-  if (!skipDraftSave && state.editor.draftPending && !state.editor.loadFailed) {
+  if (state.editor.saving || state.editor.imageBusy) return false;
+  if (!skipDraftSave && state.editor.draftPending) {
     const saved = await saveCurrentDraft({ silent: force });
-    if (!saved && !force) return;
+    if (!saved || state.editor.draftPending) return false;
   }
   clearDraftSaveTimer();
   state.editor.draftPending = false;
   releaseEditorImageUrls();
-  const nextView = state.previousView === "detail" && state.activeFile ? "detail" : state.previousView === "drafts" ? "drafts" : "catalog";
+  const nextView = state.previousView === "detail" && state.activeFile ? "detail" : state.previousView === "drafts" && canEditPosts() ? "drafts" : "catalog";
   setView(nextView);
   if (nextView === "drafts") {
     renderDrafts();
@@ -1079,6 +1300,10 @@ async function closeEditor({ force = false, skipDraftSave = false } = {}) {
     const post = state.posts.find((item) => item.file === state.activeFile);
     document.title = post ? `${post.title} | qihai的世界` : "qihai的世界 | Blog";
   }
+  instantTop(state.editor.returnScroll);
+  const focusTarget = nextView === "detail" ? "#edit-post-button" : nextView === "drafts" ? "#close-drafts-button" : "#new-post-button";
+  document.querySelector(focusTarget).focus({preventScroll:true});
+  return true;
 }
 
 const deleteCurrentDraft = async () => {
@@ -1087,7 +1312,13 @@ const deleteCurrentDraft = async () => {
   if (!window.confirm("仅删除本地草稿，不会删除 GitHub 中已发布的文章。确定删除吗？")) return;
 
   clearDraftSaveTimer();
-  await removeDraft(id);
+  try {
+    await removeDraft(id);
+  } catch {
+    setEditorStatus("删除本地草稿失败，请稍后重试。", "error");
+    if (state.editor.draftPending) scheduleDraftSave();
+    return;
+  }
   releaseEditorImageUrls();
   state.editor.dirty = false;
   state.editor.draftPending = false;
@@ -1101,7 +1332,7 @@ const showSyncToast = (result) => {
   toast.className = "blog-sync-toast";
   toast.setAttribute("role", "status");
   toast.innerHTML = `
-    <strong>已同步到 GitHub</strong>
+    <strong>已同步到 GitHub${result.keptDraft ? "，请在草稿箱清理旧草稿" : ""}</strong>
     ${result.commitUrl ? `<a href="${escapeText(result.commitUrl)}" target="_blank" rel="noreferrer">查看 commit ↗</a>` : ""}
   `;
   document.body.append(toast);
@@ -1113,20 +1344,30 @@ const showSyncToast = (result) => {
 };
 
 const saveEditorPost = async () => {
-  if (!canEditPosts() || state.editor.loading || state.editor.loadFailed || state.editor.saving || state.editor.imageBusy) return;
+  if (!canEditPosts() || state.editor.loading || state.editor.loadFailed || state.editor.draftConflict || state.editor.saving || state.editor.imageBusy) return;
 
   const post = collectEditorPost();
   const validationMessage = validateEditorPost(post);
   if (validationMessage) {
     setEditorStatus(validationMessage, "error");
+    if (!post.title) document.querySelector("#post-title-input").focus();
+    else if (!post.module) {
+      expand("toggle-post-info",true);
+      document.querySelector("#post-module-input").focus();
+    } else if (!post.content.trim()) switchPane(false,true);
+    else expand("post-image-summary",true);
     return;
   }
 
+  if (state.editor.assetDeletes.length &&
+      !window.confirm(`本次同步将从仓库移除 ${state.editor.assetDeletes.length} 张配图。确定同步吗？`)) return;
   state.editor.saving = true;
-  setEditorStatus("正在创建 GitHub commit...");
+  setEditorStatus("正在同步到 GitHub…");
   syncEditorBusy();
 
   try {
+    if (state.editor.draftPending && !await saveCurrentDraft({ silent:true, beforeSync:true })) return;
+    await writingDraft;
     const result = await pushRemotePost(state.auth.config, {
       post,
       originalFile: state.editor.originalFile,
@@ -1144,8 +1385,11 @@ const saveEditorPost = async () => {
     state.activeFile = result.post?.file || post.file;
     clearDraftSaveTimer();
     releaseEditorImageUrls();
-    if (state.editor.currentDraftId) {
+    let keptDraft = false;
+    try {
       await removeDraft(state.editor.currentDraftId);
+    } catch {
+      keptDraft = true;
     }
     state.editor.dirty = false;
     state.editor.draftPending = false;
@@ -1153,12 +1397,14 @@ const saveEditorPost = async () => {
     state.editor.indexSha = String(result.indexSha || "");
     state.editor.postSha = String(result.postSha || "");
     renderCatalog();
-    await renderPostContent(result.post || post, result.post?.content || post.content);
-    setTocCollapsed(window.matchMedia("(max-width: 1160px)").matches);
-    showSyncToast(result);
+    await visitPost(result.post, result.post?.content || post.content);
+    showSyncToast({...result,keptDraft});
   } catch (error) {
-    const message = error.status === 409 ? "远端文章已经变化，请退出编辑后重新打开。" : `同步失败：${error.message}`;
-    setEditorStatus(message, "error");
+    if (error.status === 409) {
+      state.editor.draftConflict = true;
+      showRecovery("远端版本已变化。你的内容没有覆盖远端，可以继续写作。");
+      if (await saveCurrentDraft({silent:true,beforeSync:true})) setEditorStatus("本地草稿已保留");
+    } else setEditorStatus(`同步失败，${error.message}。可以稍后重试。`, "error");
   } finally {
     state.editor.saving = false;
     syncEditorBusy();
@@ -1166,16 +1412,30 @@ const saveEditorPost = async () => {
 };
 
 const setupInteractions = () => {
+  search.addEventListener("input", renderCatalog);
   document.querySelector("#blog-catalog")?.addEventListener("click", async (event) => {
-    const target = event.target instanceof HTMLElement ? event.target.closest(".catalog-post-btn") : null;
-    const file = target?.dataset.file;
-    if (file) await openPost(file);
+    if (!plainClick(event)) return;
+    const target = event.target.closest(".catalog-post-btn");
+    const post = target && state.posts.find(item => item.file === target.dataset.file);
+    if (!post) return;
+    event.preventDefault();
+    await visitPost(post);
   });
 
-  const backToCatalog = () => {
-    showCatalog();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  window.addEventListener("popstate", async () => {
+    if (state.view === "editor" && !await closeEditor()) {
+      history.forward();
+      return;
+    }
+    const file = new URL(location.href).searchParams.get("post");
+    if (file && state.posts.some(item => item.file === file)) {
+      if (state.view === "detail" && state.activeFile === file) locateSection(document.querySelector("#blog-content"));
+      else await openPost(file);
+    } else showCatalog();
+  });
+  const navLink = document.querySelector(".site-nav .is-current");
+  navLink.href = blogUrl();
+  navLink.addEventListener("click", backToCatalog);
   document.querySelector("#back-to-catalog")?.addEventListener("click", backToCatalog);
   document.querySelector("#open-drafts-button")?.addEventListener("click", showDrafts);
   document.querySelector("#close-drafts-button")?.addEventListener("click", backToCatalog);
@@ -1184,6 +1444,16 @@ const setupInteractions = () => {
   document.querySelector("#close-post-editor")?.addEventListener("click", () => closeEditor());
   document.querySelector("#delete-current-draft")?.addEventListener("click", deleteCurrentDraft);
   document.querySelector("#save-post-button")?.addEventListener("click", saveEditorPost);
+  document.querySelector("#save-local-post").addEventListener("click", () => saveCurrentDraft());
+  document.querySelector("#check-remote").addEventListener("click", checkRemote);
+  document.querySelector("#accept-remote-base").addEventListener("click", acceptRemoteBase);
+  document.querySelector("#show-source").addEventListener("click", () => switchPane(false,true));
+  document.querySelector("#show-preview").addEventListener("click", () => switchPane(true,true));
+  for (const id of ["post-image-summary","toggle-post-info"]) {
+    document.getElementById(id).addEventListener("click",event => {
+      expand(id,event.currentTarget.getAttribute("aria-expanded") !== "true");
+    });
+  }
   document.querySelector("#insert-post-image")?.addEventListener("click", () => {
     document.querySelector("#post-image-input")?.click();
   });
@@ -1212,20 +1482,38 @@ const setupInteractions = () => {
     if (target.dataset.draftAction === "delete") {
       const title = String(draft.post?.title || "").trim() || "未命名草稿";
       if (window.confirm(`确定删除草稿“${title}”吗？此操作不会影响 GitHub 中已发布的文章。`)) {
-        await removeDraft(draft.id);
+        try {
+          await removeDraft(draft.id);
+        } catch {
+          document.querySelector("#drafts-meta").textContent = "删除失败，请稍后重试。";
+        }
       }
     }
   });
 
   document.querySelector("#toggle-right-rail")?.addEventListener("click", () => {
     setTocCollapsed(!state.tocCollapsed);
+    document.querySelector("#toc-bookmark").focus({preventScroll:true});
   });
-  document.querySelector("#toc-bookmark")?.addEventListener("click", () => setTocCollapsed(false));
+  document.querySelector("#toc-bookmark")?.addEventListener("click", () => {
+    setTocCollapsed(false);
+    document.querySelector("#toggle-right-rail").focus({preventScroll:true});
+    const current = document.querySelector(".toc-link.is-active");
+    if (current) current.parentElement.scrollTop = current.offsetTop-100;
+  });
+  document.addEventListener("pointerdown",event => {
+    if (state.view === "detail" && narrow.matches && !state.tocCollapsed && !event.target.closest(".blog-rail-column")) {
+      setTocCollapsed(true);
+    }
+  });
+  narrow.addEventListener("change",() => setTocCollapsed(narrow.matches));
   document.querySelector("#scroll-top-right")?.addEventListener("click", () => {
     const button = document.querySelector("#scroll-top-right");
     button?.classList.remove("is-jumping");
     window.requestAnimationFrame(() => button?.classList.add("is-jumping"));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    history.replaceState(history.state,"",location.pathname+location.search);
+    document.querySelector("#blog-meta h1")?.focus({preventScroll:true});
+    window.scrollTo({ top: 0, behavior: reduced.matches ? "instant" : "smooth" });
   });
 
   const form = document.querySelector("#post-editor-form");
@@ -1236,24 +1524,29 @@ const setupInteractions = () => {
   });
   form?.addEventListener("submit", (event) => {
     event.preventDefault();
-    saveEditorPost();
+    saveCurrentDraft();
   });
 
   window.addEventListener("scroll", syncReadingProgress, { passive: true });
   window.addEventListener("resize", syncReadingProgress);
   window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing || document.querySelector("#site-user-trigger[aria-expanded=true]")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && state.view === "editor") {
       event.preventDefault();
-      saveEditorPost();
+      if (!event.repeat) saveCurrentDraft();
       return;
     }
     if (event.key === "Escape") {
       if (state.view === "editor") {
         closeEditor();
-      } else if (state.view === "detail") {
+      } else if (state.view === "detail" && !state.tocCollapsed) {
         setTocCollapsed(true);
+        document.querySelector("#toc-bookmark").focus({preventScroll:true});
       }
     }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && state.view === "editor" && state.editor.draftPending) saveCurrentDraft();
   });
   window.addEventListener("beforeunload", (event) => {
     if (!state.editor.draftPending) return;
@@ -1271,6 +1564,7 @@ const loadBlogPage = async () => {
     const response = await fetch("./content/posts/index.json", { cache: "no-cache" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     state.posts = await response.json();
+    search.disabled = false;
     renderCatalog();
     fillModuleOptions();
     setTocCollapsed(state.tocCollapsed);
@@ -1281,26 +1575,19 @@ const loadBlogPage = async () => {
       showCatalog();
     }
   } catch {
-    if (catalogRoot) catalogRoot.innerHTML = '<p class="empty">博客索引读取失败。</p>';
     if (meta) meta.innerHTML = '<p class="empty">无法读取文章信息。</p>';
     if (contentRoot) contentRoot.innerHTML = '<p class="empty">无法展示文章内容。</p>';
     showCatalog();
+    if (catalogRoot) {
+      catalogRoot.innerHTML = '<p class="empty" role="alert">文章目录加载失败。</p><button type="button" class="btn btn-sub">重新加载</button>';
+      catalogRoot.querySelector("button").onclick = loadBlogPage;
+      document.querySelector("#blog-catalog-meta").textContent = "暂时无法获取文章";
+      search.disabled = true;
+    }
   }
 };
 
-const revealObserver = new IntersectionObserver(
-  (entries) => {
-    entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add("in");
-        revealObserver.unobserve(entry.target);
-      }
-    });
-  },
-  { threshold: 0.22 }
-);
-document.querySelectorAll(".reveal").forEach((node) => revealObserver.observe(node));
-
+setView(state.view);
 setupInteractions();
 loadBlogPage();
 initSiteHeaderAuth({

@@ -3,23 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>qihai | Personal Site</title>
-    <meta name="description" content="qihai 的个人网站，展示项目、技能与创作风格。" />
+    <title>qihai 的世界</title>
+    <meta name="description" content="qihai 的个人空间，记录正在做的项目、代码和随记。" />
     <link rel="icon" type="image/jpeg" href="./assets/SiteIcon.jpg" />
     <link rel="apple-touch-icon" href="./assets/SiteIcon.jpg" />
-    <script>
-      // 首次绘制即采用用户主题，避免模块加载期间暗色页面先闪成浅色。
-      (() => {
-        let saved;
-        try { saved = localStorage.getItem("qihai_theme_mode"); } catch {}
-        const requested = new URLSearchParams(location.search).get("theme");
-        document.documentElement.dataset.theme = [requested, saved].find(t => t === "day" || t === "night") ||
-          (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day");
-      })();
-    </script>
-    <style>html { background: #fbfdff } html[data-theme="night"] { background: #0b122c }</style>
+    <script src="./src/theme-init.js"></script>
     <link rel="stylesheet" href="./src/styles/main.css" />
+    <link rel="stylesheet" href="./src/styles/hero.css" />
     <link rel="stylesheet" href="./src/illustration/Illustration.css" />
+    <link rel="stylesheet" href="./src/styles/home.css" />
   </head>
   <body>
     <div id="app"></div>

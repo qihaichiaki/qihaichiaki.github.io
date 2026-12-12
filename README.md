@@ -2,23 +2,26 @@
 
 一个用于 GitHub Pages 的个人网站模板，标题固定为 **qihai的世界**。
 
-设计维护见[首页主视觉基准](docs/design/HomeBaseline.md)、[历史版本与预览恢复](docs/design/VisualArchives.md)、[全站 UI/UX 审查](docs/design/SiteAudit.md)与[模块路线图](TODO.md)。
+设计维护见[首页主视觉基准](docs/design/HomeBaseline.md)、[历史版本与预览恢复](docs/design/VisualArchives.md)、[全站 UI/UX 审查](docs/design/SiteAudit.md)、[第二阶段改造与浏览器检查](docs/design/PhaseTwo.md)和[模块路线图](TODO.md)。
 
 ## 页面结构
 
 - 首页（`index.html`）
-  - [动态插画与素材维护](src/illustration/README.md)
+  - [流萤转场与插画维护](src/illustration/README.md)
+  - 星流沿近况和目录中的留白流动，阅读长文时退到两侧
+  - 顶栏切换日夜，头像菜单可开关星云与晨雾，首页也支持快捷键 `C`
+  - 首页展示正在进行的任务和任务板近况
   - 近期参与提交的前三个仓库
   - 最近 Star 的三个仓库
   - 最近添加的三篇博客预览
 - 博客页（`blog.html`）
-  - 按分类展示文章索引
+  - 文章分类、搜索和返回目录时的位置恢复
   - 文章目录、阅读进度与快捷导航
   - Markdown 文章完整阅读与实时预览编辑
-  - GitHub 登录后同步正文、分类和描述
+  - 站长登录后可同步正文、配图、分类和描述
 - 任务板页（`tasks.html`）
   - 本地 `IndexedDB` 草稿保存
-  - 预留 GitHub 登录与仓库同步状态
+  - 分开管理草稿与待同步修改，支持撤销删除和处理版本冲突
   - 任务板数据文件为 `content/tasks/board.json`
 - 后台管理页（`admin.html`）
   - 入口仅在允许的 GitHub 账号在线校验通过后显示于头像菜单
@@ -31,9 +34,9 @@
 
 1. 先读浏览器本地缓存（减少 API 频繁调用）
 2. 缓存过期时后台刷新
-3. 网络不可用时显示缓存或离线记录
+3. 网络不可用时保留缓存并标注更新时间，无缓存时提供重试入口
 
-缓存时长默认 6 小时，配置位置：`src/main.js` 的 `CACHE_POLICY`。
+最近提交缓存 1 小时，最近收藏缓存 2 小时。两组数据在 [githubActivity.js](src/lib/githubActivity.js) 中独立刷新。
 
 ## 本地 Markdown 博客上传方式
 
@@ -79,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\new-post.ps1 -Title "我的�
 - 正文、图片与 `content/posts/index.json` 单次 commit 同步
 - SHA 冲突检测，避免覆盖远端的新版本
 
-草稿只保存在当前浏览器中，不会产生 GitHub commit。点击“同步到 GitHub”成功发布后，对应草稿会自动删除。
+编辑时按 `Ctrl + S` 或 `Command + S` 将草稿保存到当前浏览器。点击“同步到 GitHub”成功发布后，对应草稿会自动删除。
 
 新文章首次同步时由 Worker 生成 Markdown 文件名与 `createdAt` / `updatedAt`；再次编辑只更新 `updatedAt`，并保持原文件名及 `createdAt` 不变。旧索引中的 `date` 字段仍可兼容读取。
 

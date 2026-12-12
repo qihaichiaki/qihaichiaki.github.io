@@ -1,11 +1,12 @@
 import { adminPage } from "./components/adminPage.js";
 import { siteHeader } from "./components/siteHeader.js";
 import { initNebulaBackground } from "./lib/nebulaBackground.js";
+import { icon } from "./lib/icons.js";
 import { initSiteHeaderAuth } from "./lib/siteHeaderAuth.js";
 import { fetchRemoteSiteImages, updateRemoteSiteImages } from "./lib/siteImagesApi.js";
 import { hasRemoteApi } from "./lib/tasksApi.js";
 
-document.querySelector("#app").innerHTML = `${siteHeader({ homeHref: "./index.html#top" })}${adminPage()}`;
+document.querySelector("#app").innerHTML = `${siteHeader({ currentPage: "admin" })}${adminPage()}`;
 document.body.classList.add("admin-page");
 initNebulaBackground();
 
@@ -31,16 +32,9 @@ const state = {
   session: null,
   images: [],
   headSha: "",
-  busy: false
+  busy: false,
+  selected: null
 };
-
-const escapeText = (value) =>
-  String(value || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 
 const isOwnerSession = () => {
   const login = String(state.session?.login || "").trim();
@@ -63,109 +57,172 @@ const formatFileSize = (value) => {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 };
 
-const setStatus = (message, type = "loading") => {
-  const root = document.querySelector("#admin-access-status");
-  if (!root) return;
-  root.className = `admin-access-status admin-access-${type}`;
-  root.textContent = message;
-};
 
-const setBusy = (busy) => {
+const element = (key) => document.getElementById("admin-" + key);
+const list = element("image-list");
+const dialog = element("detail");
+const picker = element("image-input");
+const upload = element("upload-button");
+const retry = element("retry");
+const remove = element("remove");
+const preview = element("full-image");
+
+function notify(message = "", action = "", callback = null) {
+  element("message").textContent = message;
+  element("message").classList.toggle("is-error", !!action);
+  retry.hidden = !action;
+  retry.textContent = action;
+  retry.onclick = callback;
+}
+
+function setBusy(busy) {
   state.busy = busy;
-  const uploadButton = document.querySelector("#admin-upload-button");
-  const input = document.querySelector("#admin-image-input");
-  if (uploadButton) {
-    uploadButton.disabled = busy;
-    uploadButton.textContent = busy ? "正在同步..." : "选择并上传";
-  }
-  if (input) input.disabled = busy;
-  document.querySelectorAll("[data-admin-image-action='remove']").forEach((button) => {
-    button.disabled = busy;
-  });
-};
+  list.setAttribute("aria-busy", String(busy));
+  upload.disabled = picker.disabled = busy || !state.headSha;
+  remove.disabled = busy || !state.headSha || state.images.length < 2;
+}
 
-const renderImages = () => {
-  const list = document.querySelector("#admin-image-list");
-  const summary = document.querySelector("#admin-image-summary");
-  if (!list || !summary) return;
-
-  summary.textContent = `${state.images.length} 张图片 · 上传或移除后会直接提交到 GitHub 仓库`;
+function renderImages() {
+  element("image-summary").textContent = state.images.length + " 张";
+  list.replaceChildren();
   if (!state.images.length) {
-    list.innerHTML = '<p class="empty">仓库中还没有展示图片。</p>';
+    const empty = document.createElement("p");
+    empty.textContent = "仓库中还没有首页插画。";
+    list.append(empty);
     return;
   }
+  for (const image of state.images) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "admin-image-item";
+    card.setAttribute("aria-label", "查看 " + image.name + "，" + formatFileSize(image.size));
+    card.setAttribute("aria-haspopup", "dialog");
+    card.title = image.name;
+    card.innerHTML = `
+      <span class="admin-thumbnail">
+        <img alt="" loading="lazy" decoding="async" />
+        <span hidden>${icon("image")}预览不可用</span>
+      </span>
+      <strong><span></span><span></span></strong>
+      <small></small>`;
+    const thumbnail = card.querySelector("img");
+    thumbnail.onerror = () => {
+      thumbnail.hidden = true;
+      thumbnail.nextElementSibling.hidden = false;
+    };
+    thumbnail.src = image.url;
+    // 窄屏省略中间的字符，保留文件名首尾和扩展名。
+    const [name, suffix] = card.querySelectorAll("strong span");
+    name.textContent = image.name.slice(0, -9);
+    suffix.textContent = image.name.slice(-9);
+    card.querySelector("small").textContent = formatFileSize(image.size);
+    card.onclick = () => showImage(image);
+    list.append(card);
+  }
+}
 
-  list.innerHTML = state.images
-    .map(
-      (image) => `
-        <article class="admin-image-item">
-          <div class="admin-image-preview">
-            <img src="${escapeText(image.url)}" alt="${escapeText(image.name)}" loading="lazy" decoding="async" />
-          </div>
-          <div class="admin-image-meta">
-            <strong title="${escapeText(image.name)}">${escapeText(image.name)}</strong>
-            <span>${escapeText(formatFileSize(image.size))}</span>
-          </div>
-          <button
-            class="admin-image-remove"
-            type="button"
-            data-admin-image-action="remove"
-            data-image-name="${escapeText(image.name)}"
-            ${state.busy ? "disabled" : ""}
-          >移除</button>
-        </article>
-      `
-    )
-    .join("");
+function showImage(image) {
+  if (state.busy) return;
+  state.selected = image;
+  element("image-name").textContent = image.name;
+  element("image-size").textContent = formatFileSize(image.size);
+  loadPreview();
+  element("detail-status").textContent = !state.headSha
+    ? "请先刷新图库，再核对图片。"
+    : state.images.length === 1 ? "首页至少需要保留一张插画。" : "";
+  element("detail-refresh").hidden = !!state.headSha;
+  remove.hidden = !state.headSha || state.images.length === 1;
+  dialog.showModal();
+}
+
+function loadPreview() {
+  if (!state.selected) return;
+  element("image-failure").hidden = true;
+  preview.hidden = false;
+  preview.src = state.selected.url;
+}
+
+preview.onerror = () => {
+  preview.hidden = true;
+  element("image-failure").hidden = false;
 };
+element("preview-retry").onclick = loadPreview;
 
-const syncAccessUi = () => {
-  const manager = document.querySelector("#admin-image-manager");
-  const badge = document.querySelector("#admin-owner-badge");
+function present(data) {
+  state.images = data.images;
+  state.headSha = data.headSha;
+  renderImages();
+}
+
+function accessChanged({ config, session, previousSession }) {
+  state.config = config;
+  state.session = session;
+  state.images = [];
+  state.headSha = "";
+  state.selected = null;
+  dialog.close();
+  preview.removeAttribute("src");
+  element("image-name").textContent = "";
+  element("image-size").textContent = "";
+  element("detail-status").textContent = "";
+  notify();
+  setBusy(false);
+  list.replaceChildren();
+  element("image-summary").textContent = "";
   const owner = isOwnerSession();
-  manager?.classList.toggle("is-hidden", !owner);
+  for (const id of ["image-manager", "upload", "write-note"]) element(id).hidden = !owner;
+  element("access").hidden = owner;
+  if (owner) return loadImages();
 
-  if (!hasRemoteApi(state.config)) {
-    if (badge) badge.textContent = "未配置";
-    setStatus("当前站点未配置远端管理服务。", "error");
-    return;
+  const connect = element("connect");
+  const verify = element("verify");
+  const status = element("access-status");
+  connect.hidden = verify.hidden = true;
+  if (!hasRemoteApi(config)) {
+    status.textContent = "站点尚未启用 GitHub 图片管理服务。";
+  } else if (!session.verified && !previousSession) {
+    status.textContent = "暂时无法确认登录状态，请重新验证管理权限。";
+    verify.hidden = false;
+  } else if (!session.authenticated) {
+    status.textContent = "连接维护者的 GitHub 账号后即可管理插画。";
+    connect.href = document.getElementById("site-connect-button").href;
+    connect.hidden = false;
+  } else {
+    status.textContent = "当前账号没有图片管理权限。请从头像菜单退出后换用维护者账号。";
   }
-  if (!state.session?.verified) {
-    if (badge) badge.textContent = "未验证";
-    setStatus("无法在线确认 GitHub 登录状态，后台管理功能保持关闭。", "error");
-    return;
-  }
-  if (!state.session?.authenticated) {
-    if (badge) badge.textContent = "未登录";
-    setStatus("请通过右上角头像菜单连接获准的 GitHub 账号。", "readonly");
-    return;
-  }
-  if (!owner) {
-    if (badge) badge.textContent = "无权限";
-    setStatus("当前 GitHub 账号不具备本站后台管理权限。", "error");
-    return;
-  }
+}
 
-  if (badge) badge.textContent = state.session.login;
-  setStatus("GitHub 管理权限已确认。", "ready");
-};
+function handleDenied(error) {
+  if (error.status !== 401 && error.status !== 403) return false;
+  accessChanged({config:state.config, session:{...state.session, verified:false, canEdit:false}});
+  element("access-status").textContent = "图片管理权限已失效，请重新验证。";
+  return true;
+}
 
-const loadImages = async () => {
+async function loadImages() {
   if (!isOwnerSession() || state.busy) return;
+  const session = state.session;
+  const previous = dialog.open ? state.selected : null;
+  dialog.close();
+  notify("正在读取图库…");
   setBusy(true);
-  setStatus("正在读取 GitHub 仓库中的展示图片...", "loading");
   try {
     const data = await fetchRemoteSiteImages(state.config);
-    state.images = data.images;
-    state.headSha = data.headSha;
-    renderImages();
-    setStatus("展示图片已从 GitHub 仓库读取。", "ready");
+    if (session !== state.session) return;
+    present(data);
+    notify();
+    if (previous) {
+      const index = data.images.findIndex(image => image.name === previous.name);
+      list.children[Math.max(index, 0)]?.focus();
+    }
   } catch (error) {
-    setStatus(`读取失败：${String(error?.message || "网络异常")}`, "error");
+    if (session === state.session && !handleDenied(error)) {
+      notify("暂时无法读取图库。" + error.message, "重新读取", loadImages);
+    }
   } finally {
-    setBusy(false);
+    if (session === state.session) setBusy(false);
   }
-};
+}
 
 const fileToBase64 = async (file) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -184,8 +241,12 @@ const validateSelectedFiles = (files) => {
     const extension = String(file.name || "").split(".").pop()?.toLowerCase() || "";
     const validExtensions = SUPPORTED_IMAGE_TYPES.get(getFileMimeType(file));
     const normalizedName = String(file.name || "").toLowerCase();
-    if (!validExtensions?.includes(extension)) {
+    if (!validExtensions?.includes(extension) || !file.size) {
       throw new Error(`不支持的图片格式：${file.name}`);
+    }
+    // 与 Worker 的 isValidSiteImageName 规则一致。
+    if (!/^[a-z0-9][a-z0-9._-]{0,179}\.[a-z0-9]+$/i.test(file.name)) {
+      throw new Error(`请重命名 ${file.name}。文件名需以英文字母或数字开头，最多 180 个字符，可含点、短横线和下划线。`);
     }
     if (existingNames.has(normalizedName)) {
       throw new Error(`仓库中已存在同名图片：${file.name}`);
@@ -197,86 +258,77 @@ const validateSelectedFiles = (files) => {
   });
 };
 
-const uploadSelectedFiles = async (fileList) => {
-  const files = Array.from(fileList || []);
-  if (!files.length || !isOwnerSession() || state.busy) return;
-
-  try {
-    validateSelectedFiles(files);
-  } catch (error) {
-    setStatus(String(error?.message || "所选图片不合法。"), "error");
-    return;
+// 提交只使用读到的仓库版本。冲突时允许查看旧缩略图，但必须刷新后重新核对。
+async function commit({ files, image }) {
+  if (!isOwnerSession() || state.busy || !state.headSha) return;
+  const { session, headSha } = state;
+  const position = state.images.indexOf(image);
+  if (image) {
+    if (position < 0 || state.images.length < 2) return;
+    if (!window.confirm(`确定将「${image.name}」从首页图库移除吗？此操作将直接提交到 GitHub 仓库。`)) return;
+    element("detail-status").textContent = "正在移除…";
+  } else {
+    try {
+      validateSelectedFiles(files);
+    } catch (error) {
+      notify(error.message, "重新选择", () => picker.click());
+      return;
+    }
   }
 
+  notify(image ? "正在移除图片…" : `正在上传 ${files.length} 张图片…`);
   setBusy(true);
-  setStatus(`正在上传 ${files.length} 张图片并提交到 GitHub...`, "loading");
   try {
-    const upserts = await Promise.all(
-      files.map(async (file) => ({
-        name: file.name,
-        mimeType: getFileMimeType(file),
-        content: await fileToBase64(file)
-      }))
-    );
-    const data = await updateRemoteSiteImages(state.config, { upserts }, state.headSha);
-    state.images = data.images;
-    state.headSha = data.headSha;
-    renderImages();
-    setStatus(`已上传 ${files.length} 张图片，GitHub Pages 更新需要少量时间。`, "ready");
+    const changes = image ? { deletes:[image.name] } : {
+      upserts: await Promise.all(files.map(async file => ({
+        name: file.name, mimeType: getFileMimeType(file), content: await fileToBase64(file)
+      })))
+    };
+    // 在文件编码期间退出登录时，不再发送请求。
+    if (session !== state.session) return;
+    const data = await updateRemoteSiteImages(state.config, changes, headSha);
+    if (session !== state.session) return;
+    dialog.close();
+    present(data);
+    const summary = image ? `已移除 ${image.name}` : `已上传 ${files.length} 张图片`;
+    notify(`${summary}。GitHub Pages 更新后首页生效。`);
+    if (image) list.children[Math.min(position, state.images.length-1)]?.focus({preventScroll:true});
   } catch (error) {
-    const prefix = error?.status === 409 ? "远端仓库已有新变化" : "上传失败";
-    setStatus(`${prefix}：${String(error?.message || "网络异常")}`, "error");
+    if (session !== state.session || handleDenied(error)) return;
+    if (error.status === 409 || error.status === 412) {
+      state.headSha = "";
+      const message = "仓库已有更新，请刷新图库后重新核对。";
+      notify(message, "刷新图库", loadImages);
+      if (image) {
+        element("detail-status").textContent = message;
+        remove.hidden = true;
+        element("detail-refresh").hidden = false;
+        element("detail-refresh").focus();
+      }
+    } else if (image) {
+      const message = "移除失败。" + error.message;
+      element("detail-status").textContent = message;
+      notify(message, "重新查看", () => showImage(image));
+    } else {
+      notify("上传失败。" + error.message, "重新上传", () => commit({ files }));
+    }
   } finally {
-    const input = document.querySelector("#admin-image-input");
-    if (input) input.value = "";
-    setBusy(false);
+    if (session === state.session) {
+      setBusy(false);
+      if (!image) upload.focus({preventScroll:true});
+    }
   }
+}
+
+element("verify").onclick = () => location.reload();
+element("close").onclick = () => dialog.close();
+element("detail-refresh").onclick = loadImages;
+remove.onclick = () => commit({ image:state.selected });
+upload.onclick = () => picker.click();
+picker.onchange = () => {
+  const files = [...picker.files];
+  picker.value = "";
+  if (files.length) commit({ files });
 };
 
-const removeImage = async (name) => {
-  if (!name || !isOwnerSession() || state.busy) return;
-  if (!window.confirm(`确定要从 assets/img 移除 ${name} 吗？此操作会创建 GitHub commit。`)) return;
-
-  setBusy(true);
-  setStatus(`正在移除 ${name} 并提交到 GitHub...`, "loading");
-  try {
-    const data = await updateRemoteSiteImages(state.config, { deletes: [name] }, state.headSha);
-    state.images = data.images;
-    state.headSha = data.headSha;
-    renderImages();
-    setStatus(`已移除 ${name}，GitHub Pages 更新需要少量时间。`, "ready");
-  } catch (error) {
-    const prefix = error?.status === 409 ? "远端仓库已有新变化" : "移除失败";
-    setStatus(`${prefix}：${String(error?.message || "网络异常")}`, "error");
-  } finally {
-    setBusy(false);
-  }
-};
-
-document.querySelector("#admin-upload-button")?.addEventListener("click", () => {
-  document.querySelector("#admin-image-input")?.click();
-});
-
-document.querySelector("#admin-image-input")?.addEventListener("change", (event) => {
-  uploadSelectedFiles(event.target.files);
-});
-
-document.querySelector("#admin-image-list")?.addEventListener("click", (event) => {
-  const target = event.target instanceof HTMLElement ? event.target.closest("[data-admin-image-action='remove']") : null;
-  if (!target) return;
-  removeImage(target.dataset.imageName || "");
-});
-
-initSiteHeaderAuth({
-  onSessionChange: async ({ config, session }) => {
-    state.config = config;
-    state.session = session;
-    syncAccessUi();
-    if (isOwnerSession()) await loadImages();
-  }
-}).then(async ({ config, session }) => {
-  state.config = config;
-  state.session = session;
-  syncAccessUi();
-  if (isOwnerSession()) await loadImages();
-});
+initSiteHeaderAuth({ onSessionChange:accessChanged }).then(accessChanged);

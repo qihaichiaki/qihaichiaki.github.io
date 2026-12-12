@@ -37,7 +37,7 @@ const assertRemoteApi = (config) => {
 };
 
 const assertSiteImagesResponse = (data) => {
-  if (!data || !Array.isArray(data.images) || typeof data.headSha !== "string") {
+  if (!Array.isArray(data?.images) || typeof data.headSha !== "string" || !data.headSha.trim()) {
     const error = new Error("展示图片管理服务版本过旧，请先部署最新 Worker。");
     error.code = "SITE_IMAGES_API_VERSION_MISMATCH";
     throw error;

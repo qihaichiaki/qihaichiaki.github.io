@@ -69,27 +69,8 @@ const avatarUrlOf = (login) => {
   return value ? `https://github.com/${encodeURIComponent(value)}.png?size=96` : "";
 };
 
-const closeDropdown = () => {
-  const trigger = document.querySelector("#site-user-trigger");
-  const dropdown = document.querySelector("#site-user-dropdown");
-  if (!trigger || !dropdown) return;
-
-  trigger.setAttribute("aria-expanded", "false");
-  dropdown.classList.add("is-hidden");
-};
-
-const openDropdown = () => {
-  const trigger = document.querySelector("#site-user-trigger");
-  const dropdown = document.querySelector("#site-user-dropdown");
-  if (!trigger || !dropdown) return;
-
-  trigger.setAttribute("aria-expanded", "true");
-  dropdown.classList.remove("is-hidden");
-};
-
 const syncHeaderAuthUi = (config, session) => {
   const connectButton = document.querySelector("#site-connect-button");
-  const connectNote = document.querySelector("#site-connect-note");
   const trigger = document.querySelector("#site-user-trigger");
   const fallback = document.querySelector("#site-user-fallback");
   const status = document.querySelector("#site-user-status");
@@ -123,10 +104,6 @@ const syncHeaderAuthUi = (config, session) => {
     if (!connectButton.classList.contains("is-hidden")) {
       connectButton.href = buildAuthStartUrl(config, window.location.href);
     }
-  }
-
-  if (connectNote) {
-    connectNote.classList.toggle("is-hidden", remoteEnabled);
   }
 
   if (logoutButton) {
@@ -173,108 +150,106 @@ const syncHeaderAuthUi = (config, session) => {
   }
 
   if (userHint) {
-    if (authenticated) {
-      userHint.textContent = editable
-        ? "当前已连接 GitHub，可编辑任务、博客与站点展示图片。"
-        : "当前账号只有浏览权限；如需写入仓库，请切换到有权限的 GitHub 账号。";
-    } else if (remoteEnabled) {
-      userHint.textContent = "可连接 GitHub，也可仅浏览当前页面并切换主题。";
-    } else {
-      userHint.textContent = "当前页面未启用 GitHub 同步，可继续本地浏览并切换主题。";
-    }
+    userHint.textContent = authenticated
+      ? (session.verified ? '@' + login : '暂时无法验证账号，请稍后刷新')
+      : remoteEnabled ? '无需登录即可浏览' : '当前未启用 GitHub 同步';
   }
 };
 
-const bindHeaderInteractions = (getConfig, getSession, setSession, onSessionChange) => {
-  const connectButton = document.querySelector("#site-connect-button");
+function bindHeaderInteractions(getConfig, getSession, setSession, onSessionChange) {
+  const menu = document.querySelector("#site-user-menu");
   const trigger = document.querySelector("#site-user-trigger");
-  const dropdown = document.querySelector("#site-user-dropdown");
-  const adminLink = document.querySelector("#site-admin-link");
-  const logoutButton = document.querySelector("#site-logout-button");
-  const themeToggle = document.querySelector("#theme-toggle");
-
-  if (themeToggle && themeToggle.dataset.menuBound !== "true") {
-    themeToggle.dataset.menuBound = "true";
-    themeToggle.addEventListener("click", () => {
-      closeDropdown();
-    });
-  }
-
-  if (connectButton && connectButton.dataset.bound !== "true") {
-    connectButton.dataset.bound = "true";
-    connectButton.addEventListener("click", () => {
-      closeDropdown();
-    });
-  }
-
-  if (adminLink && adminLink.dataset.bound !== "true") {
-    adminLink.dataset.bound = "true";
-    adminLink.addEventListener("click", () => {
-      closeDropdown();
-    });
-  }
-
-  if (trigger && trigger.dataset.bound !== "true") {
-    trigger.dataset.bound = "true";
-    trigger.addEventListener("click", (event) => {
+  const panel = document.querySelector("#site-user-dropdown");
+  if (!menu || !panel || !trigger || menu.dataset.bound) return;
+  menu.dataset.bound = "true";
+  const items = () => [...panel.querySelectorAll('[role^="menuitem"]:not(.is-hidden):not(:disabled)')];
+  const open = () => trigger.getAttribute("aria-expanded") === "true";
+  const close = (returnFocus = false) => {
+    if (!open()) return;
+    trigger.setAttribute("aria-expanded","false");
+    panel.classList.add("is-hidden");
+    if (returnFocus) trigger.focus({preventScroll:true});
+  };
+  const show = (last = false) => {
+    panel.classList.remove("is-hidden");
+    trigger.setAttribute("aria-expanded","true");
+    items().at(last ? -1 : 0)?.focus();
+  };
+  for (const item of panel.querySelectorAll('[role^="menuitem"]')) item.tabIndex = -1;
+  trigger.addEventListener("click", () => open() ? close() : show());
+  trigger.addEventListener("keydown", event => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    show(event.key === "ArrowUp");
+  });
+  panel.addEventListener("keydown", event => {
+    const rows = items(), current = rows.indexOf(document.activeElement);
+    const index = {Home:0, End:rows.length-1, ArrowDown:current+1, ArrowUp:current-1}[event.key];
+    if (index !== undefined) {
       event.preventDefault();
+      rows[(index+rows.length)%rows.length]?.focus();
+    } else if (event.key === " " && event.target.matches("a")) {
+      event.preventDefault();
+      event.target.click();
+    } else if (event.key === "Tab") {
+      // 把 Tab 起点放回触发器，再交由浏览器寻找前一个或后一个可聚焦控件。
+      close(true);
+    }
+  });
+  menu.addEventListener("keydown", event => {
+    if (event.key === "Escape" && open()) {
+      event.stopPropagation();
+      event.preventDefault();
+      close(true);
+    }
+  });
+  menu.addEventListener("focusout", e => {
+    if (e.relatedTarget && !menu.contains(e.relatedTarget)) close();
+  });
+  document.addEventListener("pointerdown", e => {
+    if (!menu.contains(e.target)) close();
+  });
+  panel.addEventListener("click", event => {
+    if (event.target.closest("a")) close();
+  });
 
-      if (!dropdown) {
-        return;
-      }
-
-      const expanded = trigger.getAttribute("aria-expanded") === "true";
-      if (expanded) {
-        closeDropdown();
-      } else {
-        openDropdown();
-      }
+  const clouds = panel.querySelector("#cloud-toggle");
+  const root = document.documentElement;
+  const describe = () => clouds.setAttribute("aria-checked", String(root.dataset.clouds !== "off"));
+  describe();
+  clouds.addEventListener("click", () => {
+    root.dataset.clouds = root.dataset.clouds === "off" ? "on" : "off";
+    try { localStorage.setItem("qihai_clouds",root.dataset.clouds); } catch {}
+    describe();
+  });
+  // 单键快捷操作只用于首页，写作和任务输入不触发。
+  if (document.querySelector(".hero")) {
+    clouds.setAttribute("aria-keyshortcuts","C");
+    document.addEventListener("keydown", e => {
+      if (e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.isComposing &&
+          !e.target.closest("input,textarea,select,[contenteditable]")) clouds.click();
     });
   }
-
-  if (logoutButton && logoutButton.dataset.bound !== "true") {
-    logoutButton.dataset.bound = "true";
-    logoutButton.addEventListener("click", async () => {
-      const config = getConfig();
-      try {
-        await logoutRemoteSession(config);
-      } catch {
-        // ignore logout failures
-      }
-
-      closeDropdown();
-      const previousSession = getSession();
-      const nextSession = createAnonymousSession(hasRemoteApi(config) ? "remote" : "local");
-      setSession(nextSession);
-      onSessionChange?.({
-        config,
-        session: nextSession,
-        previousSession
-      });
-    });
-  }
-
-  if (!document.body.dataset.siteHeaderMenuBound) {
-    document.body.dataset.siteHeaderMenuBound = "true";
-
-    document.addEventListener("click", (event) => {
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (!target) return;
-
-      if (target.closest("#site-user-menu")) {
-        return;
-      }
-
-      closeDropdown();
-    });
-
-    window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        closeDropdown();
-      }
-    });
-  }
-};
+  const logout = panel.querySelector("#site-logout-button");
+  logout.addEventListener("click", async () => {
+    const config = getConfig();
+    if (logout.disabled) return;
+    logout.disabled = true;
+    try {
+      await logoutRemoteSession(config);
+    } catch {
+      document.querySelector("#site-user-hint").textContent = "退出失败，请重试";
+      return;
+    } finally {
+      logout.disabled = false;
+    }
+    close(true);
+    const previousSession = getSession();
+    const session = createAnonymousSession(hasRemoteApi(config) ? "remote" : "local");
+    setSession(session);
+    onSessionChange?.({config, session, previousSession});
+  });
+}
 
 export const initSiteHeaderAuth = async ({ onSessionChange } = {}) => {
   setupThemeToggle("#theme-toggle");

@@ -8,6 +8,14 @@
 .home-art-plane:is([data-depth="back"], [data-depth="front"]) { opacity: .53; }
 .home-art-plane[data-depth="front"] { z-index: 3; }
 .home-art-plane[data-depth="light"] { z-index: 4; }
+/* 在透明的独立组内按权重叠加两份画片，避免交接时露出底色或把星云一起提亮。 */
+.firefly-ink { position: absolute; inset: 0; z-index: 1; isolation: isolate; pointer-events: none; }
+.firefly-plane { position: absolute; z-index: 3; pointer-events: none; }
+.firefly-plane.is-blending { mix-blend-mode: plus-lighter; }
+.firefly-plane[hidden] { display: none; }
+.hero-character-gallery[data-material="fireflies"] .home-art-plane:not([data-depth="light"],[data-depth="body"]) {
+  visibility: hidden;
+}
 
 /* 正式首屏的环境光晕在离底部一成高度处结束。让残留亮度提前退尽。 */
 .hero::before { mask-image: linear-gradient(to bottom, black 82%, transparent); }

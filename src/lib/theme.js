@@ -39,10 +39,9 @@ const setToggleState = (toggle, theme) => {
   if (!toggle) return;
 
   const nextTheme = theme === NIGHT_THEME ? DAY_THEME : NIGHT_THEME;
-  const nextLabel = themeLabel(nextTheme);
   const nextAria = `${LABEL_PREFIX}${themeLabel(nextTheme)}${LABEL_SUFFIX}`;
 
-  toggle.textContent = nextLabel;
+  toggle.title = nextAria;
   toggle.setAttribute("aria-label", nextAria);
   toggle.dataset.nextTheme = nextTheme;
 };

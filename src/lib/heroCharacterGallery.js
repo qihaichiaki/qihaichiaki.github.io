@@ -284,7 +284,9 @@ export const initHeroCharacterGallery = (selector = "[data-character-gallery]", 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const discoveryController = new AbortController();
   const storageKey = options.storageKey ?? GALLERY_STATE_KEY;
-  const storedImageName = options.start || readStoredImageName(storageKey);
+  // 尊重显式选图和上次停留的位置。新访客夜间从晚霞群像开始。
+  const storedImageName = options.start || readStoredImageName(storageKey) ||
+    (document.documentElement.dataset.theme === "night" ? "1783535286062.png" : "");
   let characterImages = [...initialImages];
   let discoveredWhileBusy;
   let currentIndex = Math.max(0, findImageIndexByName(characterImages, storedImageName));

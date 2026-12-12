@@ -36,12 +36,17 @@ const runTransaction = async (mode, work) => {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, mode);
     const store = transaction.objectStore(STORE_NAME);
-    transaction.oncomplete = () => db.close();
-    transaction.onerror = () => {
+    // 单个 request 成功后事务仍可能因配额不足被中止。
+    let result;
+    transaction.oncomplete = () => {
+      db.close();
+      resolve(result);
+    };
+    transaction.onabort = transaction.onerror = () => {
       db.close();
       reject(transaction.error || new Error("DB_TX_FAILED"));
     };
-    Promise.resolve(work(store, resolve, reject)).catch(reject);
+    work(store, value => { result = value; }, reject);
   });
 };
 
@@ -63,16 +68,22 @@ const sortDrafts = (drafts) =>
     .filter((draft) => draft && typeof draft === "object" && draft.id)
     .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 
-export const listPostDrafts = async () =>
-  withFallback(
-    () =>
-      runTransaction("readonly", (store, resolve, reject) => {
-        const request = store.getAll();
-        request.onerror = () => reject(request.error || new Error("DB_READ_FAILED"));
-        request.onsuccess = () => resolve(sortDrafts(request.result || []));
-      }),
-    () => Promise.resolve(sortDrafts(readFallback()))
+export const listPostDrafts = async () => {
+  const rows = await withFallback(
+    () => runTransaction("readonly", (store, resolve, reject) => {
+      const request = store.getAll();
+      request.onerror = () => reject(request.error || new Error("DB_READ_FAILED"));
+      request.onsuccess = () => resolve(request.result || []);
+    }),
+    () => []
   );
+  // IndexedDB 恢复后，也要能找到暂存于本地存储的较新草稿。
+  const drafts = new Map();
+  for (const item of sortDrafts([...rows,...readFallback()])) {
+    if (!drafts.has(item.id)) drafts.set(item.id, item);
+  }
+  return [...drafts.values()];
+};
 
 export const savePostDraft = async (draft) => {
   const value = toJson(draft);
@@ -100,16 +111,16 @@ export const deletePostDraft = async (id) => {
   const key = String(id || "");
   if (!key) return;
 
-  return withFallback(
-    () =>
-      runTransaction("readwrite", (store, resolve, reject) => {
-        const request = store.delete(key);
-        request.onerror = () => reject(request.error || new Error("DB_DELETE_FAILED"));
-        request.onsuccess = () => resolve();
-      }),
-    () => {
-      writeFallback(readFallback().filter((draft) => draft?.id !== key));
-      return Promise.resolve();
-    }
-  );
+  const fallback = readFallback();
+  const hasFallback = fallback.some(item => item?.id === key);
+  try {
+    await runTransaction("readwrite", (store, resolve, reject) => {
+      const request = store.delete(key);
+      request.onerror = () => reject(request.error || new Error("DB_DELETE_FAILED"));
+      request.onsuccess = () => resolve();
+    });
+  } catch (error) {
+    if (!hasFallback) throw error;
+  }
+  if (hasFallback) writeFallback(readFallback().filter((draft) => draft?.id !== key));
 };

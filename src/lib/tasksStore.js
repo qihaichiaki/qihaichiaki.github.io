@@ -1,104 +1,89 @@
 const DB_NAME = "qihai-task-board";
-const DB_VERSION = 1;
 const STORE_NAME = "state";
-const BOARD_KEY = "board";
-const META_KEY = "meta";
 const FALLBACK_BOARD_KEY = "qihai_task_board_fallback";
 const FALLBACK_META_KEY = "qihai_task_meta_fallback";
+const versions = new Map();
 
-const toJson = (value) => JSON.parse(JSON.stringify(value));
+function verifyVersion(key, current) {
+  if (versions.get(key) !== current?.revision) throw new Error("TASK_BOARD_CHANGED");
+}
 
-const withFallback = async (action, fallbackAction) => {
-  try {
-    return await action();
-  } catch {
-    return fallbackAction();
-  }
-};
-
-const openDatabase = () =>
-  new Promise((resolve, reject) => {
-    if (!("indexedDB" in window)) {
-      reject(new Error("INDEXED_DB_UNAVAILABLE"));
-      return;
-    }
-
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onerror = () => reject(request.error || new Error("DB_OPEN_FAILED"));
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-  });
-
-const runTransaction = async (mode, work) => {
-  const db = await openDatabase();
-
+// 一个事务读取或替换整组快照。只有事务完成才向页面报告已保存。
+function transaction(key, value) {
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, mode);
-    const store = transaction.objectStore(STORE_NAME);
-
-    transaction.oncomplete = () => {
-      db.close();
-    };
-    transaction.onerror = () => {
-      db.close();
-      reject(transaction.error || new Error("DB_TX_FAILED"));
-    };
-
-    Promise.resolve(work(store, resolve, reject)).catch(reject);
-  });
-};
-
-export const loadTaskState = async () =>
-  withFallback(
-    async () => {
-      const board = await runTransaction("readonly", (store, resolve, reject) => {
-        const request = store.get(BOARD_KEY);
-        request.onerror = () => reject(request.error || new Error("DB_READ_FAILED"));
-        request.onsuccess = () => resolve(request.result || null);
-      });
-      const meta = await runTransaction("readonly", (store, resolve, reject) => {
-        const request = store.get(META_KEY);
-        request.onerror = () => reject(request.error || new Error("DB_READ_FAILED"));
-        request.onsuccess = () => resolve(request.result || null);
-      });
-
-      return {
-        board,
-        meta
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onerror = () => reject(request.error);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction(STORE_NAME, value ? "readwrite" : "readonly");
+      const store = tx.objectStore(STORE_NAME);
+      const item = store.get(key);
+      let collision;
+      if (value) item.onsuccess = () => {
+        try {
+          verifyVersion(key, item.result);
+          store.put(value, key);
+        } catch (error) {
+          collision = error;
+          tx.abort();
+        }
       };
-    },
-    () => {
-      try {
-        return Promise.resolve({
-          board: JSON.parse(localStorage.getItem(FALLBACK_BOARD_KEY) || "null"),
-          meta: JSON.parse(localStorage.getItem(FALLBACK_META_KEY) || "null")
-        });
-      } catch {
-        return Promise.resolve({ board: null, meta: null });
-      }
-    }
-  );
+      const board = !value && store.get("board");
+      const meta = !value && store.get("meta");
+      tx.oncomplete = () => {
+        db.close();
+        resolve(value || item.result || {board:board.result, meta:meta.result});
+      };
+      tx.onabort = () => {
+        db.close();
+        reject(collision || tx.error);
+      };
+    };
+  });
+}
 
-export const saveTaskState = async ({ board, meta }) =>
-  withFallback(
-    async () => {
-      await runTransaction("readwrite", (store, resolve, reject) => {
-        const putBoard = store.put(toJson(board), BOARD_KEY);
-        const putMeta = store.put(toJson(meta), META_KEY);
+// 不同 API 的本机副本互不替换。第一次读取兼容之前的 board / meta 双键。
+const keyFor = base => "qihai_tasks_v2:" + base;
+export async function loadTaskState(base = "") {
+  const key = keyFor(base);
+  let cached, backup;
+  try {
+    cached = await transaction(key);
+  } catch {
+    // 部分私密浏览窗口只允许 localStorage。
+  }
+  try {
+    backup = JSON.parse(localStorage.getItem(key) || "null") || {
+      board:JSON.parse(localStorage.getItem(FALLBACK_BOARD_KEY) || "null"),
+      meta:JSON.parse(localStorage.getItem(FALLBACK_META_KEY) || "null")
+    };
+  } catch {
+    // IndexedDB 正常时，禁用 localStorage 不影响恢复。
+  }
+  const belongs = item => item?.board && (!item.meta || item.meta.configApiBase === base);
+  versions.set(key, cached?.revision);
+  versions.set("backup:" + key, backup?.revision);
+  if (belongs(backup) && (!belongs(cached) || backup.savedAt > (cached.savedAt || 0))) return backup;
+  return belongs(cached) ? cached : {};
+}
 
-        putBoard.onerror = () => reject(putBoard.error || new Error("DB_WRITE_FAILED"));
-        putMeta.onerror = () => reject(putMeta.error || new Error("DB_WRITE_FAILED"));
-        putMeta.onsuccess = () => resolve(true);
-      });
-    },
-    () => {
-      localStorage.setItem(FALLBACK_BOARD_KEY, JSON.stringify(board));
-      localStorage.setItem(FALLBACK_META_KEY, JSON.stringify(meta));
-      return Promise.resolve();
+let queue = Promise.resolve();
+export function saveTaskState({board, meta}) {
+  const key = keyFor(meta.configApiBase);
+  const savedAt = Date.now();
+  const snapshot = {board, meta, savedAt, revision:savedAt + "-" + Math.random()};
+  // 防止每次按键触发的异步写入乱序覆盖较新的文字。
+  queue = queue.catch(() => {}).then(async () => {
+    try {
+      await transaction(key, snapshot);
+      versions.set(key, snapshot.revision);
+    } catch (error) {
+      if (error?.message === "TASK_BOARD_CHANGED") throw error;
+      verifyVersion("backup:" + key, JSON.parse(localStorage.getItem(key) || "null"));
+      localStorage.setItem(key, JSON.stringify(snapshot));
+      versions.set("backup:" + key, snapshot.revision);
     }
-  );
+  });
+  return queue;
+}

@@ -1,0 +1,265 @@
+:root {
+  --sky-strength: .75;
+  --cover-width: min(1112px, calc(88% - 36px));
+}
+
+:root[data-theme="night"] {
+  --header-top: #0d113099;
+  --header-bottom: transparent;
+  --header-border: #bbbfff15;
+  --hero-veil-a: #946ed82a;
+  --hero-veil-b: #6f97fc29;
+  --hero-character-glow-a: #91acfc66;
+  --hero-character-glow-b: #e0a8d959;
+  --ink: #f1f5ff;
+  --btn-sub-bg: #4054905c;
+  --btn-sub-border: #d2e5ff57;
+}
+
+/* 天光打在远景。原版星空在云的前方，所有控件和原画在最上方。 */
+.hero {isolation:isolate;touch-action:pan-y pinch-zoom}
+.hero .nebula-canvas {z-index:1; opacity:.93; filter:none}
+.hero::before {z-index:0}
+.hero .sky-layer {z-index:-2}
+.hero .clouds {z-index:-1}
+.echo {z-index:0;opacity:.38;mix-blend-mode:screen;transition:opacity 1s ease;
+  background:
+    radial-gradient(ellipse 24% 19% at 69% 67%,var(--near,transparent),transparent),
+    radial-gradient(ellipse 36% 28% at 89% 35%,var(--far,transparent),transparent),
+    radial-gradient(ellipse 27% 17% at 52% 62%,var(--side,transparent),transparent);
+}
+[data-theme="night"] .hero:has(.is-transitioning) .echo {opacity:.6}
+.hero .sky-layer {
+  background:
+    radial-gradient(ellipse 35% 16% at 78% 56%,#ffd3ac8a,transparent 98%),
+    radial-gradient(ellipse 48% 24% at 68% 59%,#de82aa7a,transparent),
+    radial-gradient(ellipse 40% 41% at 100% 45%,#836ddd88,transparent 96%),
+    radial-gradient(ellipse 63% 42% at 62% 59%,#5f74ca66,transparent 99%),
+    linear-gradient(164deg,#111b42 5%,#26366c 41%,#303570 61%,#171f50 83%,#0e1536);
+}
+.sky-layer::before {
+  content:""; position:absolute; inset:0;
+  background:
+    radial-gradient(ellipse 65% 4% at 90% 62%,#ffcfc080,transparent 94%),
+    radial-gradient(ellipse 49% 1.4% at 97% 68%,#ffcbbe45,transparent 93%),
+    radial-gradient(ellipse 36% 2% at 61% 66%,#edc3ff4d,transparent 90%),
+    radial-gradient(ellipse 38% 7% at 92% 40%,#ffe0cb33,transparent 96%);
+  transform:rotate(-6deg);filter:blur(8px)
+}
+.hero .sky-layer::after {
+  content:""; position:absolute; inset:0; z-index:-1;
+  opacity:0; transition:opacity .65s ease; background:
+  radial-gradient(ellipse 38% 42% at 73% 54%,#ffedfac9,transparent),
+  radial-gradient(ellipse 60% 76% at 85% 40%,#bebeffa6,transparent),
+  radial-gradient(ellipse 58% 55% at 15% 28%,#c4edff,transparent),
+  linear-gradient(163deg,#fff 2%,#ecf7ff 48%,#fdf4ff 76%,#f2f6ff);
+}
+[data-theme="day"] .hero .sky-layer::after {opacity:1}
+[data-theme="day"] .hero .nebula-canvas {opacity:.76}
+[data-theme="day"] .echo {mix-blend-mode:multiply;opacity:.19}
+
+.hero-shell {width:min(1112px,88%);grid-template-columns:.93fr 1.07fr;translate:0 -3.5svh}
+.hero-copy {position:relative;z-index:2}
+.hero-character-gallery {scale:1;transition:scale 2.5s ease,translate 2.5s ease}
+/* 画幅在流萤开始离画后展开，凝聚后半段保持稳定。 */
+.hero-character-gallery.is-transitioning {
+  transition-duration:2.852s;
+  transition-delay:.046s;
+  transition-timing-function:cubic-bezier(.3333,0,.6667,1);
+}
+.hero-character-gallery:has(:is(.is-active:not(.is-leaving),.is-entering)[data-image-profile^="landscape"]) {
+  scale:1.17; translate:-.45vw 0;
+}
+.hero h1 {margin-top:17px;font-size:clamp(40px,6.4vw,79px)}
+.hero .kicker {font-size:12px;letter-spacing:.16em}
+.hero .btn {font:500 14px var(--ui);letter-spacing:.04em;padding-inline:19px;min-height:44px}
+.hero :is(.hero-actions, .hero-character-gallery, .current) {user-select:none}
+[data-theme="night"] .hero .btn-main {background:linear-gradient(125deg,#ffdfcf,#f8c5df);color:#29234c;box-shadow:0 6px 28px #e699b32b}
+:root[data-theme="night"] .hero .kicker {color:#ffdfdd}
+:root[data-theme="night"] .hero .lead {color:#e1e8ff}
+
+.current {
+  position:absolute;bottom:calc(6.4svh - 22px);left:50%;transform:translateX(-50%);
+  width:var(--cover-width);min-height:44px;display:flex;align-items:center;gap:16px;z-index:3;
+  color:var(--ink);font:15px var(--ui);letter-spacing:.02em;text-decoration:none;
+}
+.current::before {content:"";width:5px;height:5px;border-radius:50%;background:#ffeace;box-shadow:0 0 6px #fff1cc99,0 0 15px 4px #fbb5b34d}
+.current i {flex:1;height:1px;background:linear-gradient(to right,#f5d9f54a,#ffd5e814)}
+.current span:first-child {color:#f8d8e0;font:12px Orbitron,sans-serif;letter-spacing:.15em}
+.current .current-link {font:13px var(--ui);color:#ced8ff}
+.current-title {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:55%}
+.current:hover .current-title {text-decoration:underline;text-underline-offset:.32em}
+[data-theme="day"] .current span:first-child {color:#70499e}
+[data-theme="day"] .current .current-link {color:var(--ink)}
+[data-theme="day"] .current::before {background:#7756dc;box-shadow:0 0 11px #8060ff98}
+[data-theme="day"] .current i {background:linear-gradient(to right,#60509f44,#60509f19)}
+
+@media(max-width:900px) and (orientation:landscape) {
+  .hero-shell {grid-template-columns:.92fr 1.08fr;align-items:center;translate:0 -2vh;width:94%}
+  .hero-copy {padding-top:0}
+  .hero-character-gallery {position:relative;inset:auto;width:100%;height:61svh}
+  .hero .kicker {font-size:10px}
+  .hero h1 {font-size:5.85vw}
+  .hero .btn {padding-inline:12px}
+  .current {width:90%}
+}
+@media(max-width:900px) and (orientation:portrait) {
+  .hero-shell {width:100%;grid-template-columns:1fr;translate:none}
+  .hero-copy {padding:clamp(12px,4vh,34px) 0 0 6px}
+  .hero h1 {font-size:clamp(36px,10.7vw,56px)}
+  .hero .kicker {font-size:11px}
+  .hero .lead {margin-top:15px}
+  .hero-actions {margin-top:24px}
+  .hero .btn {padding-inline:16px}
+  .hero-character-gallery {
+    /* 保留首期原画的取景比例，只将可见画面的中心移到按钮和近况之间。 */
+    width:min(100%,600px);right:50%;translate:50% 0;height:min(64svh,550px);
+    bottom:calc(2svh - (min(64svh,550px) - min(55svh,610px))*.5);
+  }
+  .hero-character-gallery:has(:is(.is-active:not(.is-leaving),.is-entering)[data-image-profile^="landscape"]) {
+    scale:1.22; translate:50% -3.2svh;
+  }
+  .current {width:calc(100% - 48px);font-size:14px;gap:11px;bottom:calc(6svh - 22px)}
+  .current span:first-child {font-size:11px}
+  .echo {background:
+    radial-gradient(ellipse 53% 20% at 48% 69%,var(--near,transparent),transparent),
+    radial-gradient(ellipse 60% 24% at 75% 46%,var(--far,transparent),transparent),
+    radial-gradient(ellipse 51% 21% at 18% 57%,var(--side,transparent),transparent)}
+  .hero .sky-layer {background:
+    radial-gradient(ellipse 55% 12% at 67% 59%,#ffd1acaf,transparent 96%),
+    radial-gradient(ellipse 120% 18% at 72% 61%,#e283a989,transparent),
+    radial-gradient(ellipse 56% 23% at 85% 54%,#c57ec861,transparent 96%),
+    radial-gradient(ellipse 120% 23% at 50% 55%,#5972d28e,transparent 98%),
+    linear-gradient(165deg,#111b42 5%,#27396d 41%,#323570 61%,#171f50 83%,#0e1536);}
+}
+@media(max-height:730px) and (orientation:portrait) {
+  .hero-copy {padding-top:9px}
+  .hero .lead,.hero h1 {margin-top:10px}
+  .hero-actions {margin-top:15px}
+  .hero-character-gallery {height:49svh;bottom:1svh}
+  .hero-character-gallery:has(:is(.is-active:not(.is-leaving),.is-entering)[data-image-profile^="landscape"]) {
+    scale:1.14;translate:50% -1.5svh;
+  }
+}
+@media(max-width:365px) {
+  .current {width:calc(100% - 36px);gap:7px;font-size:12px}
+  .hero .btn {padding-inline:13px}
+}
+:root[data-clouds="off"] .hero :is(.clouds,.echo) {opacity:0}
+@media(prefers-reduced-motion: reduce) {
+  .clouds .ribbon, .clouds .veil {animation:none}
+  .clouds,.hero-character-gallery,.echo,.hero .sky-layer::after {transition:none}
+}
+
+/* 云带下方的近况、代码和文字沿同一条边线展开。 */
+.site-header.scrolled {background:color-mix(in srgb,var(--paper) 88%,transparent)}
+.current-link {display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+.current-link svg {width:16px}
+.current i {min-width:8px}
+.journal {
+  position:relative; isolation:isolate; background:
+    radial-gradient(ellipse 48% 24% at 100% 30%,#d4b3ff50,transparent),
+    radial-gradient(ellipse 52% 35% at 0% 75%,#aadeff5e,transparent),
+    linear-gradient(#eff4ff,#f8fbff 65%,#f1f4ff);
+  font:15px/1.65 var(--ui); padding:clamp(46px,5.7vw,90px) 0 0;
+}
+.journal-sky {
+  pointer-events:none; position:absolute; z-index:-1; inset:0; width:100%; height:100%;
+  mix-blend-mode:screen; opacity:.3; transition:opacity .7s;
+  mask-image:linear-gradient(90deg,#000, #0001 24%,transparent 52%,#0001 72%,#000),
+             linear-gradient(transparent,#000 19%,#000 82%,transparent);
+  mask-composite:intersect;
+}
+[data-theme="day"] .journal-sky {mix-blend-mode:multiply;filter:invert(1) hue-rotate(186deg);opacity:.13}
+:root[data-clouds="off"] .journal-sky {opacity:0}
+[data-theme="night"] .journal {
+  background:
+    radial-gradient(ellipse 69% 21% at 90% 12%,#a477e423,transparent),
+    radial-gradient(ellipse 45% 45% at 0 56%,#4760bf27,transparent),
+    linear-gradient(#171f4e,#101936 34%,#101630 88%,#141c42);
+}
+.hero::after {
+  content:""; position:absolute; inset:auto 0 0; height:7svh; z-index:1;
+  background:linear-gradient(transparent,#eff4ff); pointer-events:none;
+}
+[data-theme="night"] .hero::after {background:linear-gradient(transparent,#171f4e)}
+.journal a {color:inherit;text-decoration:none}
+.journal .spread, .journal footer {width:var(--cover-width); margin:0 auto}
+.spread + .spread {margin-top:clamp(44px,5.6vw,86px)}
+.journal h2,.journal h3,.journal p,.journal dl,.journal dd {margin:0}
+.spread-head {
+  display:flex; justify-content:space-between; align-items:flex-end; gap:12px;
+  padding-bottom:20px; border-bottom:1px solid var(--line);
+}
+.spread-head .section-tag {font-size:11px; letter-spacing:.19em; color:var(--accent-ink)}
+.spread h2 {margin-top:6px; font:600 clamp(25px,2.4vw,34px)/1.2 "ZCOOL XiaoWei",serif; letter-spacing:.045em}
+.spread-head a,.journal footer a:not(.brand) {
+  display:inline-flex; align-items:center; gap:7px; color:var(--accent-ink);
+  min-height:44px; font-size:14px;
+}
+.journal a:hover,.journal a:focus-visible {color:var(--accent-ink)}
+.journal .ui-icon {transition:transform .24s}
+.journal a:is(:hover,:focus-visible) .ui-icon {transform:translateX(3px)}
+.task-digest,.activity {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6%; padding-top:26px}
+.in-focus h3 {margin:10px 0 3px; font-size:clamp(20px,2.1vw,29px); line-height:1.45; overflow-wrap:anywhere}
+.in-focus p,.summary p,.activity-row p,.writing-row p,.writing-row time,.writing-row span {
+  color:var(--muted); font-size:14px; overflow-wrap:anywhere;
+}
+.in-focus p,.activity-row p,.writing-row p {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+.phase, .summary dt {display:inline-flex; align-items:center; gap:9px; font-size:14px}
+.phase::before,.summary dt::before {
+  content:""; width:7px; height:7px; border-radius:50%; background:var(--dot);
+  box-shadow:0 0 9px color-mix(in srgb,var(--dot) 60%,transparent);
+}
+[data-phase="active"] {--dot:#729fff}
+[data-phase="backlog"] {--dot:#e4aa5a}
+[data-phase="done"] {--dot:#45be9c}
+.phase {color:var(--accent-ink)}
+.summary dl {display:flex; flex-wrap:wrap; gap:8px 30px; margin-bottom:12px}
+.summary dl div {display:flex; align-items:center; gap:10px}
+.summary dd {font:500 16px Orbitron,var(--ui)}
+.summary p {display:flex; gap:8px; align-items:center; line-height:2}
+.summary p svg {color:#3fb398; width:15px}
+.activity > section {min-width:0}
+.activity h3 {display:flex; gap:8px; align-items:center; font-size:16px; margin-bottom:7px}
+.activity h3 svg {color:var(--accent-ink)}
+.journal .activity-row,.journal .writing-row {
+  display:grid; align-items:center; gap:20px; padding:18px 0;
+  color:var(--ink); transition:color .2s; overflow-wrap:anywhere;
+}
+.journal .activity-row {grid-template-columns:minmax(0,1fr) 22px}
+.activity-row strong,.writing-row strong {font-size:17px;font-weight:600}
+.activity-row strong span {font-size:15px; font-weight:400; color:var(--muted)}
+.journal .activity-row p,.journal .writing-row p {margin-top:4px}
+.journal .activity-row svg,.journal .writing-row svg {color:var(--accent-ink)}
+.activity-row + .activity-row,.writing-row + .writing-row {border-top:1px solid var(--line)}
+.journal .writing-row {grid-template-columns:125px minmax(0,1fr) auto 24px}
+.writing-row time {font-variant-numeric:tabular-nums; letter-spacing:.07em}
+#activity-notice {grid-column:1/-1; color:var(--muted)}
+.activity button {
+  color:var(--accent-ink); font:inherit; font-weight:500; background:none;
+  border:0; text-decoration:underline; text-underline-offset:4px; cursor:pointer; min-height:44px;
+}
+.journal .source-time {color:var(--muted); font-size:13px; margin-top:6px}
+.journal footer {
+  margin-top:clamp(40px,5vw,88px); padding:26px 0 36px; display:flex; gap:24px;
+  align-items:center; border-top:1px solid var(--line);
+}
+.journal footer .brand {margin-right:auto; font-size:14px}
+@media(max-width:900px) {
+  .journal .spread, .journal footer {width:calc(100% - 2 * var(--page-gutter))}
+}
+@media(max-width:720px) {
+  .task-digest,.activity {grid-template-columns:minmax(0,1fr); gap:22px; padding-top:18px}
+  .spread-head {padding-bottom:14px}
+  .summary dl {gap:16px}
+  .summary dt,.summary dd {font-size:13px}
+  .journal .writing-row {grid-template-columns:minmax(0,1fr) auto 21px; gap:4px 10px}
+  .writing-row time {grid-column:1; grid-row:1; font-size:12px}
+  .writing-row span {grid-column:2; grid-row:1; font-size:12px}
+  .writing-row div {grid-row:2; grid-column:1/3}
+  .writing-row svg {grid-column:3; grid-row:1/3}
+  .journal footer {gap:12px}
+}

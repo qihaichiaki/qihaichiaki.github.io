@@ -8,6 +8,7 @@ import { CrispReveal } from "./CrispReveal.js";
 import { withEfficientReveal } from "./EfficientReveal.js";
 import { setAmbientBudget } from "./Ambient.js";
 import { LivingLight } from "./LivingLight.js";
+import { createWeave } from "./fireflies/Weave.js";
 
 const duration = 4600, hold = 24000;
 const HomeReveal = withEfficientReveal(CrispReveal);
@@ -17,7 +18,7 @@ const cancelIdle = window.cancelIdleCallback?.bind(window) || clearTimeout;
 export function initHeroCharacterGallery(_selector = "[data-character-gallery]", _settings = {}) {
   const gallery = document.querySelector(_selector);
   if (!gallery) return () => {};
-  const { start = new URLSearchParams(location.search).get("start"), images, storageKey, inspect, measure } = _settings;
+  const { start = new URLSearchParams(location.search).get("start"), images, storageKey, inspect, measure, sky } = _settings;
   const options = { stillDurationMs: hold, start, images, storageKey };
   gallery.style.setProperty("--character-transition-duration", duration + "ms");
   const stage = gallery.querySelector(".hero-character-stage"), art = document.createElement("span");
@@ -51,6 +52,34 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
   }
 
   const framed = asset => frameAsset(asset, stage.clientWidth / Math.max(1, stage.clientHeight));
+  let canWeave = Boolean(sky?.flow) && inspect == null, weave = null, warmTicket = 0;
+  function stopWarmup() {
+    if (warmTicket) cancelIdle(warmTicket);
+    warmTicket = 0;
+  }
+  function retireWeave(error) {
+    canWeave = false;
+    weave?.dispose();
+    weave = null;
+    compact = true;
+    if (error) console.warn("流萤暂不可用，切回苏醒转场", error);
+  }
+  function prepareWeave(from, to) {
+    if (!canWeave) return false;
+    try {
+      weave ??= createWeave(art, reveal, () => {
+        retireWeave();
+        sync();
+      });
+      if (weave) {
+        weave.prepare(from, to);
+        return true;
+      }
+      retireWeave();
+    } catch (error) { retireWeave(error); }
+    return false;
+  }
+
   function plateFor(layer) {
     const raw = resource(layer?.dataset.characterSrc);
     if (raw?.decoded && layer.classList.contains("is-active")) store.retain(raw);
@@ -123,16 +152,27 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
       for (const [plate,job] of jobs) {
         if (job.raw !== old && job.raw !== next) { jobs.delete(plate); job.resolve(); }
       }
-      prewarm(old); prewarm(next);
+      // 只为即将使用的渲染器备图。尚未到空闲时就点击，则在转场时钟启动前准备。
+      if (!canWeave) { prewarm(old); prewarm(next); return; }
+      stopWarmup();
+      if (pressing || !old?.decoded || !next?.decoded) return;
+      warmTicket = idle(() => {
+        warmTicket = 0;
+        if (ended || !visible || document.hidden || reduced.matches || pressing ||
+            gallery.hasAttribute("aria-busy") || !store.contains(old) || !store.contains(next)) return;
+        if (!prepareWeave(framed(old), framed(next))) { prewarm(old); prewarm(next); }
+      }, {timeout: 1250});
     }
   };
   let committedPair = null, resumeAfterPress = 0;
   options.onRequest = () => {
     clearTimeout(resumeAfterPress); pressing = false;
+    stopWarmup();
     if (ticket) { cancelTicket(); ticket = 0; }
   };
   options.beforeTransition = async (old, next, signal) => {
     const pair = [old, next].map(asset => framed(resource(asset.src)));
+    if (prepareWeave(...pair)) { committedPair = pair; return; }
     compact = economize || !pair.every(plate => prepared.has(plate));
     if (compact) {
       for (const plate of pair) {
@@ -151,6 +191,7 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
     if (!event.isPrimary || event.button !== 0 || gallery.hasAttribute("aria-busy")) return;
     clearTimeout(resumeAfterPress);
     pressing = true;
+    stopWarmup();
     if (ticket) { cancelTicket(); ticket = 0; }
   };
   const endPress = () => {
@@ -201,21 +242,34 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
       progress = reduced.matches ? 1 : Math.min(1, (clip?.currentTime ?? performance.now() - entered) / duration);
     } else { entered = 0; clip = null; }
     const frame = {from, to, progress, dark};
-    // 整次转场使用同一种笔触，不在半途中用高清画片顶替已经在飞行的片束。
-    if (next && !compact && (!prepared.has(from) || !prepared.has(to))) compact = true;
-    reveal.setCompact(!!next && compact);
     const beforePaint = performance.now();
-    if (next && compact && lastTick && beforePaint-lastTick > 28) lateFrames++;
+    if (next && lastTick && beforePaint-lastTick > 28) lateFrames++;
     if (!next) lateFrames = 0;
     lastTick = next ? beforePaint : 0;
-    setAmbientBudget(economize || (!!next && compact && lateFrames >= 3), !!next);
-    reveal.render(frame);
-    if (!next && !reduced.matches) observeCost(performance.now()-beforePaint);
-    if (!next || !compact) pigments.render(frame);
-    const material = next ? (compact ? "sketch" : "full") : "stable";
+    setAmbientBudget(economize || lateFrames >= 3, !!next);
+
+    // 只在飞行中的帧接管原画。失去图形上下文时沿原时间轴继续，端点仍交给高清画片。
+    let flying = !!next && progress < 1 && !!weave;
+    if (next) sky?.sync?.(progress, flying);
+    if (flying) {
+      try {
+        weave.prepare(from, to);
+        weave.canvas.hidden = false;
+        weave.draw(progress, dark, sky.gaze, sky);
+      } catch (error) { retireWeave(error); flying = false; }
+    }
+    if (!flying) {
+      weave?.rest();
+      if (next && (!prepared.has(from) || !prepared.has(to))) compact = true;
+      reveal.setCompact(!!next && compact);
+      reveal.render(frame);
+      if (!next && !reduced.matches) observeCost(performance.now()-beforePaint);
+      if (!next || !compact) pigments.render(frame);
+    }
+    const material = flying ? "fireflies" : next && progress < 1 ? (compact ? "sketch" : "full") : "stable";
     if (gallery.dataset.material !== material) gallery.dataset.material = material;
     const now = performance.now();
-    if (!next || !compact || reduced.matches || previousLightPlate !== to || previousLightTheme !== frame.dark || now-lastLight > 65) {
+    if (!next || (!flying && !compact) || reduced.matches || previousLightPlate !== to || previousLightTheme !== frame.dark || now-lastLight > 65) {
       light.set({...frame, reduced: reduced.matches});
       if (!next && !reduced.matches) observeCost(performance.now()-now);
       lastLight = now; previousLightTheme = frame.dark; previousLightPlate = to;
@@ -236,11 +290,13 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
     if (first && !reduced.matches) art.animate([{opacity:0},{opacity:1}], {duration:280,easing:"ease-out"});
   };
   const stopCarousel = initCarousel(_selector, duration, options);
-  const layers = new MutationObserver(sync), theme = new MutationObserver(sync), size = new ResizeObserver(sync);
+  const layers = new MutationObserver(sync), theme = new MutationObserver(sync);
+  const size = new ResizeObserver(() => { weave?.resize(); sync(); });
   const wake = () => {
     gallery.toggleAttribute("data-living-paused", !visible || document.hidden || reduced.matches);
     if (!visible || document.hidden || reduced.matches) {
       setAmbientBudget(economize, false);
+      stopWarmup();
       if (ticket) cancelTicket();
       ticket = 0;
       for (const job of jobs.values()) job.resolve();
@@ -269,6 +325,8 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
     if (ticket) cancelTicket();
     for (const job of jobs.values()) job.resolve();
     jobs.clear();
+    stopWarmup();
+    weave?.dispose();
     store.clear();
     layers.disconnect(); theme.disconnect(); size.disconnect(); view.disconnect();
     gallery.removeEventListener("load", sync, true); document.removeEventListener("visibilitychange", wake);
@@ -276,7 +334,8 @@ export function initHeroCharacterGallery(_selector = "[data-character-gallery]",
     window.removeEventListener("pointercancel", endPress); window.removeEventListener("blur", endPress);
     reduced.removeEventListener("change", wake); window.removeEventListener("keydown", togglePaint);
     window.removeEventListener("pagehide", leave); light.destroy(); reveal.destroy?.(); stopCarousel();
-    delete gallery.dataset.renderer; delete gallery.dataset.artState; art.remove(); retry.remove();
+    delete gallery.dataset.renderer; delete gallery.dataset.artState; delete gallery.dataset.material;
+    art.remove(); retry.remove();
   }
   function leave(event) {
     dispose();
