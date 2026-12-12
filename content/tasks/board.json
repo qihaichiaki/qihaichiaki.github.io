@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "qihai task board",
-  "updatedAt": "2026-11-21T15:03:27.224Z",
+  "updatedAt": "2026-12-12T18:02:31.250Z",
   "updatedBy": "qihaichiaki",
   "columns": [
     {
@@ -13,7 +13,7 @@
       "id": "active",
       "title": "进行中",
       "taskIds": [
-        "task-mwv7h5i3"
+        "task-fbvkeqq2"
       ]
     },
     {
@@ -98,17 +98,6 @@
       "updatedAt": "2026-04-24T08:01:25.724Z"
     },
     {
-      "id": "task-mwv7h5i3",
-      "title": "namica-dev开发",
-      "description": "* window\n* render",
-      "tags": [
-        "Namica"
-      ],
-      "columnId": "active",
-      "createdAt": "2026-07-30T10:16:14.891Z",
-      "updatedAt": "2026-11-21T15:03:13.008Z"
-    },
-    {
       "id": "task-4zmrx0ql",
       "title": "FacePattern核心框架搭建",
       "description": "利用反编译代码进行整理实现",
@@ -118,6 +107,18 @@
       "columnId": "done",
       "createdAt": "2026-08-18T02:01:38.174Z",
       "updatedAt": "2026-11-21T15:03:16.691Z"
+    },
+    {
+      "id": "task-fbvkeqq2",
+      "title": "ifscape",
+      "description": "ai辅助游戏引擎",
+      "tags": [
+        "引擎开发",
+        "AI"
+      ],
+      "columnId": "active",
+      "createdAt": "2026-12-12T18:01:48.559Z",
+      "updatedAt": "2026-12-12T18:02:16.693Z"
     }
   ]
 }
